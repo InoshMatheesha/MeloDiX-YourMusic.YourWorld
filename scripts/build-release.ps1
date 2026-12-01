@@ -31,9 +31,10 @@ if ($LASTEXITCODE -ne 0) { throw 'tauri build failed' }
 
 $version = (Get-Content (Join-Path $root 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
 $setup = Join-Path $root "src-tauri\target\release\bundle\nsis\Melodix_${version}_x64-setup.exe"
-foreach ($f in @((Join-Path $root 'src-tauri\target\release\melodix.exe'), $setup)) {
-    $s = Get-AuthenticodeSignature $f
-    $who = if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { 'UNSIGNED' }
-    Write-Host ("{0}`n  signer: {1}  status: {2}" -f $f, $who, $s.Status)
-}
+# Only the installer is checked here: Tauri signs a patched copy of melodix.exe
+# for the installer, then puts the original (unsigned) binary back in
+# target\release, so that file says nothing about what users get.
+$s = Get-AuthenticodeSignature $setup
+$who = if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { 'UNSIGNED' }
+Write-Host ("{0}`n  signer: {1}  status: {2}" -f $setup, $who, $s.Status)
 Write-Host "SHA-256: $((Get-FileHash $setup -Algorithm SHA256).Hash)"

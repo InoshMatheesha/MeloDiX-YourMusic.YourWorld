@@ -13009,3 +13009,128 @@ body.cover-bg-on[data-theme="light"] .cover-bg-layer.preblurred.on { filter: sat
 .track-row:nth-child(n+25) { animation: none; }
 .track-row:nth-child(n+40) { content-visibility: auto; contain-intrinsic-size: auto 64px; }
 .mix-card:nth-child(n+25), .search-artist-card:nth-child(n+25), .playlist-pick-item:nth-child(n+25) { animation: none; }
+
+/* ---- 2.1.1 smoothness pass ---- */
+/* Lyrics panel: its width is no longer animated. Animating width re-laid out
+   the whole window (home shelves, track lists and every wrapped lyric line) on
+   each frame of the toggle. The panel takes its width at once and slides/fades
+   in on the compositor; while hidden, its content is not rendered at all. */
+html body .right-panel.right-panel {
+  transition: opacity 220ms cubic-bezier(0.2, 0, 0, 1), transform 260ms cubic-bezier(0.2, 0, 0, 1),
+              background-color 0.8s ease, color 0.5s ease !important;
+}
+html body .right-panel.right-panel.hidden { transition: none !important; content-visibility: hidden; }
+
+/* Lyrics: only the lines around the current one carry the depth blur (see
+   updateSyncedLyricsHighlight); far lines, normally off screen, stay sharp. */
+.lyric-line.lyric-far { filter: none; }
+
+/* Home glow: two soft radial gradients no longer get an extra 80px blur, which
+   was redrawn while the shelves and the carousel moved over it. The gradients
+   are drawn a little wider instead (setHomeAmbient). */
+.home-ambient-layer { filter: saturate(1.8); }
+
+/* ---- Update island (Dynamic Island-style) ----
+   A black capsule at the top centre, like the toasts. Compact: a glowing orb
+   and one line. Open (hover, or on its own while downloading / when ready):
+   taller, with the version line and the action buttons. */
+.upd-island {
+  --ui-accent: var(--md-sys-color-primary, #64D2FF);
+  position: fixed;
+  top: 5px;
+  left: 50%;
+  z-index: 100000;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 3px 4px 3px 3px;
+  border-radius: 999px;
+  background: #000;
+  color: #fff;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.45), 0 0 0 0.5px rgba(255, 255, 255, 0.08), inset 0 0.5px 0 rgba(255, 255, 255, 0.07);
+  transform: translate(-50%, -12px) scale(0.7);
+  opacity: 0;
+  transform-origin: 50% 0;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease,
+              padding 0.45s cubic-bezier(0.22, 1, 0.36, 1), gap 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease;
+  -webkit-app-region: no-drag;
+  user-select: none;
+}
+.upd-island[hidden] { display: none; }
+.upd-island.is-shown { transform: translate(-50%, 0) scale(1); opacity: 1; }
+.upd-island[data-state="ready"] { --ui-accent: #30D158; }
+
+.upd-island .ui-main {
+  display: flex; align-items: center; gap: 8px;
+  background: none; border: 0; padding: 0; margin: 0;
+  color: inherit; font-family: inherit; cursor: pointer; text-align: left;
+}
+.upd-island .ui-orb {
+  position: relative; flex: none;
+  width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center;
+  color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 20%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--ui-accent) 32%, transparent);
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1), height 0.45s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.3s, color 0.3s;
+}
+.upd-island .ui-ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.upd-island .ui-ring circle { fill: none; stroke-width: 2.4; }
+.upd-island .ui-ring-track { stroke: transparent; }
+.upd-island .ui-ring-fill {
+  stroke: var(--ui-accent); stroke-linecap: round;
+  stroke-dasharray: 72.26; stroke-dashoffset: 72.26;
+  transition: stroke-dashoffset 0.35s ease;
+}
+.upd-island[data-state="downloading"] .ui-ring-track { stroke: rgba(255, 255, 255, 0.14); }
+.upd-island .ui-ico { position: relative; width: 13px; height: 13px; }
+.upd-island .ui-ico-ready { display: none; }
+.upd-island[data-state="ready"] .ui-ico-down { display: none; }
+.upd-island[data-state="ready"] .ui-ico-ready { display: block; animation: islandTick 520ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both; }
+.upd-island[data-state="available"] .ui-ico-down { animation: uiNudge 2.4s ease-in-out 3; }
+@keyframes uiNudge { 0%, 100% { transform: none; } 50% { transform: translateY(2px); } }
+
+.upd-island .ui-text { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding-right: 8px; line-height: 1.2; }
+.upd-island .ui-label { font-size: calc(12.5px * var(--font-scale, 1)); font-weight: 600; white-space: nowrap; transition: font-size 0.35s ease; }
+.upd-island .ui-sub {
+  font-size: calc(11px * var(--font-scale, 1)); color: rgba(255, 255, 255, 0.62);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+  max-height: 0; opacity: 0; overflow: hidden;
+  transition: max-height 0.4s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.25s ease;
+}
+.upd-island .ui-actions {
+  display: flex; gap: 6px;
+  max-width: 0; opacity: 0; overflow: hidden;
+  transition: max-width 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+.upd-island .ui-btn {
+  height: 30px; padding: 0 14px; border: 0; border-radius: 999px;
+  font-family: inherit; font-size: calc(12.5px * var(--font-scale, 1)); font-weight: 600;
+  white-space: nowrap; cursor: pointer;
+  transition: filter 0.2s ease, transform 0.15s ease;
+}
+.upd-island .ui-btn:hover:not(:disabled) { filter: brightness(1.12); }
+.upd-island .ui-btn:active:not(:disabled) { transform: scale(0.96); }
+.upd-island .ui-btn[hidden] { display: none; }
+.upd-island .ui-btn:disabled { opacity: 0.6; cursor: default; }
+.upd-island .ui-btn-ghost { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.upd-island .ui-btn-primary { background: var(--ui-accent); color: #000; }
+
+.upd-island.is-open {
+  padding: 4px 5px 4px 6px;
+  gap: 12px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.12), 0 0 24px color-mix(in srgb, var(--ui-accent) 22%, transparent);
+}
+.upd-island.is-open .ui-orb { width: 30px; height: 30px; }
+/* Open, the island stays clear of the search bar under the title bar */
+.upd-island.is-open .ui-btn { height: 28px; }
+.upd-island.is-open .ui-label { font-size: calc(13.5px * var(--font-scale, 1)); }
+.upd-island.is-open .ui-sub { max-height: 16px; opacity: 1; }
+.upd-island.is-open .ui-actions { max-width: 280px; opacity: 1; }
+
+/* Toasts drop below the island instead of stacking on top of it */
+body.has-upd-island .toast-container { top: 52px !important; }
+body.mini .upd-island { display: none !important; }
+body.perf .upd-island, body.perf .upd-island *,
+body.reduce-motion .upd-island, body.reduce-motion .upd-island * { transition-duration: 0.01s !important; animation: none !important; }

@@ -943,6 +943,12 @@ async function fetchDirectSoundCloudStreamServer(scUrlOrId, queryFallback, meta 
           const u = await resolveScTranscodingServer(pick, cid);
           if (u && !u.includes('/preview/') && !u.includes('cf-preview-media')) return u;
         }
+        // The desktop app plays the original recording or nothing: a "closest
+        // version" or a 30-second preview made an imported song play a
+        // different song (or a cover) under its title. The web build, which
+        // cannot reach YouTube, keeps its stand-ins.
+        const originalOnly = meta.originalOnly !== undefined ? !!meta.originalOnly : !WEB_MODE;
+        if (originalOnly) break;
         // No original: play the closest version and tell the listener.
         for (const pick of rankSoundCloudFallbackHits(pool, info).slice(0, 4)) {
           const u = await resolveScTranscodingServer(pick, cid);
@@ -2211,7 +2217,8 @@ async function prefetchTrack(trackUrl, trackId, platform) {
     let streamUrl = null;
     if (platform === 'soundcloud' || (trackUrl && trackUrl.includes('soundcloud.com'))) {
       streamUrl = await fetchDirectSoundCloudStreamServer(trackUrl || cleanId, '');
-    } else if (cleanId && /^[a-zA-Z0-9_-]{11}$/.test(cleanId)) {
+    } else if (cleanId && /^[a-zA-Z0-9_-]{11}$/.test(cleanId) && !/^(cand_|dz_|it_|sp_|ym_)/i.test(cleanId)) {
+      // (An imported id such as "dz_12345678" is also 11 characters; it is not a video.)
       // Must follow the same policy as handleStreamInfo. Prefetching via the
       // InnerTube path would fill the cache with a single-use URL, and the
       // click that follows would read it back already spent - which is exactly
@@ -2699,28 +2706,78 @@ async function handleSearch(req, res, query, platform = 'ytmusic', limit = 12, o
         { items: sc || [], weight: 2 }
       ];
 
+      // Originals first: covers, remixes, slowed/live versions sink below the
+      // original unless the search asks for one. The same song from YouTube
+      // Music (the audio track) and YouTube (often the music video, with its
+      // intro) is one result, and the YouTube Music copy is what plays.
+      const wantsVariant = VARIANT_RE.test(qStr);
       const seen = new Map();
       for (const { items, weight } of sources) {
         items.forEach((t, i) => {
           if (!t || (!t.title && !t.id)) return;
-          const key = getTrackNormalizedKey(t.artist, t.title) || ('id:' + (t.id || ''));
-          const score = i + weight * 0.5; // rank within source, nudged by source quality
+          const core = candidateCoreTitle(t.title, t.artist);
+          const artistKey = compactName(mainArtistOf(stripYoutubeTopic(t.artist || '')));
+          const key = core ? `${core}|${artistKey}` : (getTrackNormalizedKey(t.artist, t.title) || ('id:' + (t.id || '')));
+          let score = i + weight * 0.5; // rank within source, nudged by source quality
+          if (!wantsVariant && VARIANT_RE.test(`${t.title || ''} ${t.artist || ''}`)) score += 25;
           const prev = seen.get(key);
           if (!prev) {
-            seen.set(key, { track: t, score });
-          } else if (score < prev.score) {
-            // Keep the better-ranked copy but don't lose artwork/duration the
-            // other source may have filled in.
-            prev.track = Object.assign({}, prev.track, t, {
-              thumbnail: t.thumbnail || prev.track.thumbnail,
-              duration: t.duration || prev.track.duration
-            });
-            prev.score = score;
+            seen.set(key, { track: t, score, fromYtm: weight === 0, core, artistKey });
+          } else {
+            if (prev.fromYtm) {
+              // Keep the audio track; only borrow what it is missing.
+              prev.track = Object.assign({}, prev.track, {
+                thumbnail: prev.track.thumbnail || t.thumbnail,
+                duration: prev.track.duration || t.duration
+              });
+            } else if (score < prev.score) {
+              prev.track = Object.assign({}, prev.track, t, {
+                thumbnail: t.thumbnail || prev.track.thumbnail,
+                duration: t.duration || prev.track.duration
+              });
+            }
+            prev.score = Math.min(prev.score, score);
           }
         });
       }
 
-      pool = [...seen.values()].sort((a, b) => a.score - b.score).map(e => e.track);
+      let ranked = [...seen.values()].sort((a, b) => a.score - b.score);
+      if (!wantsVariant) {
+        // The best-ranked upload of a title is taken as the original. Another
+        // artist's same-titled upload is then most likely a cover (they are
+        // often not labelled as one) and goes below; an upload that names the
+        // original artist and has the original's length is the same recording
+        // (lyric channels, re-uploads) and is folded into it.
+        const qCompact = compactName(qStr);
+        const originals = new Map(); // core -> entry
+        const kept = [];
+        // "The Weeknd - Blinding Lights (Lyrics)" from a lyrics channel has the
+        // core "weeknd blinding lights"; it still belongs to "blinding lights".
+        const findOriginal = (core) => {
+          if (!core) return null;
+          if (originals.has(core)) return originals.get(core);
+          for (const [oc, oe] of originals) {
+            if (oc.length >= 4 && (' ' + core + ' ').includes(' ' + oc + ' ')) return oe;
+          }
+          return null;
+        };
+        for (const e of ranked) {
+          const orig = findOriginal(e.core);
+          if (!orig) {
+            if (e.core) originals.set(e.core, e);
+            kept.push(e);
+            continue;
+          }
+          const namesOriginal = orig.artistKey && compactName(e.track.title).includes(orig.artistKey);
+          const sameLength = Math.abs((Number(e.track.duration) || 0) - (Number(orig.track.duration) || 0)) <= 5;
+          if (namesOriginal && sameLength) continue; // same recording again
+          const askedFor = e.artistKey && e.artistKey.length >= 3 && qCompact.includes(e.artistKey);
+          if (!askedFor && e.artistKey !== orig.artistKey && e.core === orig.core) e.score += 20;
+          kept.push(e);
+        }
+        ranked = kept.sort((a, b) => a.score - b.score);
+      }
+      pool = ranked.map(e => e.track);
       searchCache.set(poolCacheKey, pool);
       setTimeout(() => { searchCache.delete(poolCacheKey); }, 300000);
     }
@@ -3111,6 +3168,93 @@ function scoreImportedCandidate(targetTitle, targetArtist, targetDur, cand) {
   return score;
 }
 
+// ---------------------------------------------------------------------------
+// Same recording or not?
+//
+// Imported songs (Spotify, Apple Music, Deezer...) carry only a title, artist
+// and length, and get matched to a YouTube upload when played. The old
+// fallbacks took the best-scored hit with no floor (or anything above -500),
+// so a song with no good match played a *different* song by the same artist,
+// or a cover. A hit now has to be the same song: same core title, no
+// cover/remix/live/slowed marker the original doesn't have, and the artist or
+// the length must agree. Level 2 = clearly the original, 1 = acceptable.
+// ---------------------------------------------------------------------------
+const VARIANT_RE = /\b(cover|covered|karaoke|instrumental|nightcore|slowed|sped[\s-]?up|reverb|8d|remix|rmx|live|acoustic|tribute|mashup|mash[\s-]?up|medley|1[\s-]?hour|loop|bass[\s-]?boosted|lo-?fi|piano version|guitar version|unplugged|reprise|remake|parody)\b/i;
+
+function compactName(s) {
+  return String(s || '').toLowerCase()
+    .replace(/\s*-\s*topic\s*$/i, '')
+    .replace(/vevo\s*$/i, '')
+    .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+function mainArtistOf(artist) {
+  return String(artist || '').split(/\s*(?:,|&|;|\/|\bx\b|\bfeat\.?|\bft\.?|\bwith\b)\s*/i)[0] || '';
+}
+
+// Strips "Artist - " from "Artist - Song (Official Video)" before taking the core title.
+function candidateCoreTitle(title, artist) {
+  const a = compactName(artist);
+  let t = String(title || '');
+  const parts = t.split(/\s[-–—|]\s/);
+  if (parts.length > 1 && a) {
+    const rest = parts.filter((p) => { const c = compactName(p); return !(c && (a.includes(c) || c.includes(a))); });
+    if (rest.length) t = rest.join(' ');
+  }
+  return songCoreTitle(t, artist);
+}
+
+function importMatchLevel(title, artist, targetDur, cand) {
+  if (!cand || !cand.title) return 0;
+  const tCore = songCoreTitle(title, artist);
+  const cCore = candidateCoreTitle(cand.title, cand.artist);
+  if (!tCore || !cCore) return 0;
+  const wantText = `${title} ${artist}`;
+  const candText = `${cand.title} ${cand.artist || ''}`;
+  if (VARIANT_RE.test(candText) && !VARIANT_RE.test(wantText)) return 0;
+
+  const coreEq = tCore === cCore;
+  const [shorter, longer] = tCore.length <= cCore.length ? [tCore, cCore] : [cCore, tCore];
+  const coreContains = !coreEq && shorter.length >= 4 && (' ' + longer + ' ').includes(' ' + shorter + ' ');
+  if (!coreEq && !coreContains) return 0;
+
+  const main = compactName(mainArtistOf(artist));
+  const cArtist = compactName(cand.artist);
+  const cTitle = compactName(cand.title);
+  const artistOk = !!main && main !== 'unknownartist' &&
+    (cArtist.includes(main) || cTitle.includes(main) || (cArtist.length >= 3 && compactName(artist).includes(cArtist)));
+
+  const tDur = Number(targetDur) || 0;
+  const cDur = Number(cand.duration) || 0;
+  // ytmusicSearch fills in 180 when YouTube Music gives no length.
+  const known = tDur > 30 && cDur > 30 && cDur !== 180;
+  const diff = known ? Math.abs(tDur - cDur) : 0;
+  const durClose = known && diff <= Math.max(5, tDur * 0.04);
+  const durNear = known && diff <= Math.max(15, tDur * 0.1);
+  const durFar = known && diff > Math.max(30, tDur * 0.2);
+  if (durFar) return 0;
+
+  if ((coreEq && (artistOk || durClose)) || (coreContains && artistOk && durClose)) return 2;
+  if ((coreEq && (durNear || !known)) || (coreContains && artistOk && (durNear || !known))) return 1;
+  return 0;
+}
+
+// Candidates that are the same song, best first (level, then score).
+// Without a title to compare (bare query), falls back to a firm score floor.
+function rankImportMatches(title, artist, duration, cands) {
+  const list = Array.isArray(cands) ? cands : [];
+  if (!songCoreTitle(title, artist)) {
+    return list
+      .map((c) => ({ cand: c, level: 1, score: scoreImportedCandidate(title, artist, duration, c) }))
+      .filter((x) => x.score >= 40)
+      .sort((a, b) => b.score - a.score);
+  }
+  return list
+    .map((c) => ({ cand: c, level: importMatchLevel(title, artist, duration, c), score: scoreImportedCandidate(title, artist, duration, c) }))
+    .filter((x) => x.level > 0)
+    .sort((a, b) => (b.level - a.level) || (b.score - a.score));
+}
+
 async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube', title = '', artist = '', duration = 0, thumbnail = '', timeoutSec = 12) {
   artist = stripYoutubeTopic(artist);
   trackUrl = normalizeSoundCloudUrl(trackUrl);
@@ -3282,9 +3426,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
       try {
         const ytmHits = await ytmusicSearch(q);
         if (Array.isArray(ytmHits) && ytmHits.length > 0) {
-          const scored = ytmHits
-            .map(c => ({ cand: c, score: scoreImportedCandidate(title, artist, duration, c) }))
-            .sort((a, b) => b.score - a.score);
+          const scored = rankImportMatches(title, artist, duration, ytmHits);
           const bestHit = scored[0]?.cand;
           if (bestHit && bestHit.id) {
             streamUrl = await fetchDirectYoutubeStreamServer(bestHit.id, quality);
@@ -3361,10 +3503,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytmCandidates = await ytmusicSearch(q);
           if (Array.isArray(ytmCandidates) && ytmCandidates.length > 0) {
-            const scored = ytmCandidates
-              .map(c => ({ cand: c, score: scoreImportedCandidate(title, artist, duration, c) }))
-              .filter(x => x.score >= 20)
-              .sort((a, b) => b.score - a.score);
+            const scored = rankImportMatches(title, artist, duration, ytmCandidates);
             for (const item of scored) {
               streamUrl = await resolveYtCandidateStream(item.cand.id);
               if (streamUrl) {
@@ -3381,10 +3520,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytCandidates = await directYoutubeSearch(q, false, 15);
           if (Array.isArray(ytCandidates) && ytCandidates.length > 0) {
-            const scored = ytCandidates
-              .map(c => ({ cand: c, score: scoreImportedCandidate(title, artist, duration, c) }))
-              .filter(x => x.score > -500)
-              .sort((a, b) => b.score - a.score);
+            const scored = rankImportMatches(title, artist, duration, ytCandidates);
             for (const item of scored) {
               streamUrl = await resolveYtCandidateStream(item.cand.id);
               if (streamUrl) {
@@ -3418,10 +3554,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytmCandidates = await ytmusicSearch(q);
           if (Array.isArray(ytmCandidates) && ytmCandidates.length > 0) {
-            const scored = ytmCandidates
-              .map(c => ({ cand: c, score: scoreImportedCandidate(title, artist, duration, c) }))
-              .filter(x => x.score >= 20)
-              .sort((a, b) => b.score - a.score);
+            const scored = rankImportMatches(title, artist, duration, ytmCandidates);
             for (const item of scored) {
               streamUrl = await resolveYtCandidateStream(item.cand.id);
               if (streamUrl) {
@@ -3451,10 +3584,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytmCandidates = await ytmusicSearch(q);
           if (Array.isArray(ytmCandidates) && ytmCandidates.length > 0) {
-            const scored = ytmCandidates
-              .map(c => ({ cand: c, score: scoreImportedCandidate(title, artist, duration, c) }))
-              .filter(x => x.score >= 15)
-              .sort((a, b) => b.score - a.score);
+            const scored = rankImportMatches(title, artist, duration, ytmCandidates);
             for (const item of scored) {
               if (!forceYtDlp) {
                 try {
@@ -3484,10 +3614,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytCandidates = await directYoutubeSearch(q, false, 15);
           if (Array.isArray(ytCandidates) && ytCandidates.length > 0) {
-            const scored = ytCandidates
-              .map(c => ({ cand: c, score: scoreImportedCandidate(title, artist, duration, c) }))
-              .filter(x => x.score > -500)
-              .sort((a, b) => b.score - a.score);
+            const scored = rankImportMatches(title, artist, duration, ytCandidates);
             for (const item of scored) {
               if (!forceYtDlp) {
                 try {
@@ -3517,10 +3644,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const scCandidates = await fetchSoundCloudSearch(q, 10);
           if (Array.isArray(scCandidates) && scCandidates.length > 0) {
-            const scored = scCandidates
-              .map(c => ({ cand: c, score: scoreImportedCandidate(title, artist, duration, c) }))
-              .filter(x => x.score > -500)
-              .sort((a, b) => b.score - a.score);
+            const scored = rankImportMatches(title, artist, duration, scCandidates);
             for (const item of scored) {
               streamUrl = await resolveScCandidateStream(item.cand.url, item.cand.id);
               if (streamUrl) break;
@@ -3603,7 +3727,13 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
 
   if (cacheKey) streamUrlCache.set(cacheKey, { timestamp: Date.now(), data });
   if (cleanId && cleanId !== cacheKey) streamUrlCache.set(cleanId, { timestamp: Date.now(), data });
-  scheduleAutoCache(trackUrl, cleanId, platform, meta);
+  // The disk copy is stored under cleanId, so download exactly that video. When
+  // a lookup replaced the id, trackUrl still pointed at the old video, and its
+  // audio was then cached (and replayed for good) under the new song's id.
+  const autoCacheUrl = (/^[a-zA-Z0-9_-]{11}$/.test(cleanId) && !/^(cand_|dz_|it_|sp_|ym_)/i.test(cleanId))
+    ? `https://www.youtube.com/watch?v=${cleanId}`
+    : trackUrl;
+  scheduleAutoCache(autoCacheUrl, cleanId, platform, meta);
 
   res.writeHead(200, { 'Content-Type': 'application/json' });
   res.end(JSON.stringify(data));

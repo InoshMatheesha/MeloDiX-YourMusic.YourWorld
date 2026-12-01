@@ -3095,7 +3095,7 @@
                       <div class="mx-sleeve-meta">
                         <span class="mx-sleeve-kicker">Melodix Records</span>
                         <span class="mx-sleeve-title">Melodix</span>
-                        <span class="mx-sleeve-sub" id="about-version">Version 2.1.0</span>
+                        <span class="mx-sleeve-sub" id="about-version">Version 2.1.1</span>
                       </div>
                     </div>
                   </div>
@@ -3159,7 +3159,7 @@
                   </svg>
                   Melodix made by MoOdY69...
                 </span>
-                <span class="settings-version-tag">v2.1.0</span>
+                <span class="settings-version-tag">v2.1.1</span>
               </div>
             </div>
           </div>
@@ -5208,14 +5208,26 @@
 
   <div class="toast-container" id="toast-container"></div>
   <!-- Tiny floating update button, bottom-left of Home (placed by app.js) -->
-  <button type="button" class="home-update-pill" id="home-update-pill" hidden>
-    <span class="hup-orb" aria-hidden="true">
-      <span class="home-update-pill-dot"></span>
-      <svg class="home-update-pill-ico" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><polyline points="7 10 12 15 17 10"/><path d="M5 20h14"/></svg>
+  <!-- Update island: a Dynamic Island-style capsule at the top centre. Compact
+       until hovered; grows into a live activity while downloading and when the
+       update is ready to install (Restart). States: available | downloading | ready. -->
+  <div class="upd-island" id="home-update-pill" data-state="available" role="status" aria-live="polite" hidden>
+    <button type="button" class="ui-main" id="upd-island-main">
+      <span class="ui-orb" aria-hidden="true">
+        <svg class="ui-ring" viewBox="0 0 28 28"><circle class="ui-ring-track" cx="14" cy="14" r="11.5"/><circle class="ui-ring-fill" cx="14" cy="14" r="11.5"/></svg>
+        <svg class="ui-ico ui-ico-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v10"/><polyline points="7.5 10.5 12 15 16.5 10.5"/></svg>
+        <svg class="ui-ico ui-ico-ready" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="5.5 12.5 10 17 18.5 7.5"/></svg>
+      </span>
+      <span class="ui-text">
+        <span class="ui-label" id="upd-island-label" data-i18n>Update available</span>
+        <span class="ui-sub" id="home-update-ver"></span>
+      </span>
+    </button>
+    <span class="ui-actions">
+      <button type="button" class="ui-btn ui-btn-ghost" id="upd-island-notes" data-i18n>What's new</button>
+      <button type="button" class="ui-btn ui-btn-primary" id="upd-island-action" data-i18n>Update</button>
     </span>
-    <span class="home-update-pill-text" data-i18n>New update is ready</span>
-    <span class="hup-ver" id="home-update-ver"></span>
-  </button>
+  </div>
 
   <div id="css-editor" class="css-editor hidden">
     <div class="css-editor-bar">

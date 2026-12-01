@@ -6305,7 +6305,15 @@ document.addEventListener('DOMContentLoaded', async () => {
           lineEl.classList.remove('past-gap');
         }
       }
-      if (lineChanged) lineEl.style.setProperty('--dist', activeIndex >= 0 ? Math.abs(idx - activeIndex) : 0);
+      if (lineChanged) {
+        // Every line used to carry its own animated blur, so scrolling the
+        // lyrics moved dozens of blurred layers. Only the lines around the
+        // current one (normally all that is on screen) blur now; the distance
+        // is capped so far lines don't restyle on every line change.
+        const dist = activeIndex >= 0 ? Math.abs(idx - activeIndex) : 0;
+        lineEl.style.setProperty('--dist', Math.min(dist, 6));
+        lineEl.classList.toggle('lyric-far', dist >= 6);
+      }
       if (idx === activeIndex) {
         if (!lineEl.classList.contains('active')) lineEl.classList.add('active');
 
@@ -9428,6 +9436,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!row || row._wheelBound) return;
     row._wheelBound = true;
     row.addEventListener('wheel', (e) => {
+      // A touchpad's sideways swipe is a real horizontal scroll: the browser
+      // already scrolls it smoothly. Taking it over started a new smooth
+      // scroll on every one of its many small events, which felt jerky.
+      if (!e.shiftKey) return;
       if (row.scrollWidth <= row.clientWidth) return;
       const isHorizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
       if (!isHorizontal) return;
@@ -9442,21 +9454,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     let startX = 0;
     let scrollStart = 0;
     let dragged = false;
+    let rowLeft = 0; // read once per drag: reading it on every move forced a layout each time
 
     row.addEventListener('mousedown', (e) => {
       if (e.button !== 0) return;
       isDown = true;
       dragged = false;
-      startX = e.pageX - row.offsetLeft;
+      rowLeft = row.offsetLeft;
+      startX = e.pageX - rowLeft;
       scrollStart = row.scrollLeft;
+      // Shelves use smooth scrolling; while dragging, each move would start
+      // its own smooth animation and the row lagged behind the mouse.
+      row.style.scrollBehavior = 'auto';
     });
     window.addEventListener('mouseup', () => {
+      if (isDown) row.style.scrollBehavior = '';
       isDown = false;
       setTimeout(() => { dragged = false; }, 40);
     });
     row.addEventListener('mousemove', (e) => {
       if (!isDown) return;
-      const x = e.pageX - row.offsetLeft;
+      const x = e.pageX - rowLeft;
       const walk = (x - startX) * 1.5;
       if (Math.abs(walk) > 10) {
         dragged = true;
@@ -19707,7 +19725,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   (function initUpdateUI() {
     const api = window.electronAPI;
     const $ = (id) => document.getElementById(id);
-    let currentAppVersion = '2.1.0';
+    let currentAppVersion = '2.1.1';
     if (api && api.getAppVersion) {
       api.getAppVersion().then((v) => {
         if (v) {
@@ -19842,58 +19860,118 @@ document.addEventListener('DOMContentLoaded', async () => {
     const tr = (x) => (typeof t === 'function' ? t(x) : x);
     const homeBtnEnabled = () => { try { return localStorage.getItem('moodex_home_update_btn') !== '0'; } catch (_) { return true; } };
 
-    // Home update button: top-left corner, lined up with the sidebar edge and the search bar row.
-    function placeUpdatePill() {
-      const pill = document.getElementById('home-update-pill');
-      if (!pill || pill.hidden) return;
-      const side = document.getElementById('sidebar');
-      const search = document.querySelector('.search-box-wrapper') || document.getElementById('search-input');
-      const left = side ? side.getBoundingClientRect().left : 16;
-      let top = 14;
-      if (search) {
-        const sr = search.getBoundingClientRect();
-        if (sr.height) top = sr.top + sr.height / 2 - (pill.offsetHeight || 34) / 2;
+    // ---- Update island ----
+    // A Dynamic Island-style capsule at the top centre (shown in every view).
+    // Compact until hovered; it grows into a live activity on its own while
+    // an update downloads and when it is ready. Melodix never restarts by
+    // itself: a ready update waits for the island's Restart button.
+    const island = document.getElementById('home-update-pill');
+    const islandLabel = document.getElementById('upd-island-label');
+    const islandSub = document.getElementById('home-update-ver');
+    const islandAction = document.getElementById('upd-island-action');
+    const islandNotes = document.getElementById('upd-island-notes');
+    const islandMain = document.getElementById('upd-island-main');
+    const ISLAND_RING = 2 * Math.PI * 11.5;
+    let islandDownloading = false;
+    let islandPct = 0;
+    let islandCollapseTimer = null;
+
+    function islandOpen(ms) {
+      if (!island) return;
+      island.classList.add('is-open');
+      clearTimeout(islandCollapseTimer);
+      if (ms) {
+        islandCollapseTimer = setTimeout(function collapse() {
+          if (island.matches(':hover, :focus-within')) { islandCollapseTimer = setTimeout(collapse, 1500); return; }
+          island.classList.remove('is-open');
+        }, ms);
       }
-      pill.style.left = `${Math.round(Math.max(12, left))}px`;
-      pill.style.top = `${Math.round(Math.max(8, top))}px`;
-      pill.style.bottom = 'auto';
     }
-    window.addEventListener('resize', placeUpdatePill);
+    if (island) {
+      island.addEventListener('mouseenter', () => islandOpen(0));
+      island.addEventListener('mouseleave', () => islandOpen(2500));
+    }
 
-    let pillCompactTimer = null;
+    function setIslandState(st, pct) {
+      if (!island || !latestUpdateInfo) return;
+      island.dataset.state = st;
+      const ver = 'v' + String(latestUpdateInfo.version || '').replace(/^v/i, '');
+      const p = Math.max(0, Math.min(100, Math.round(pct || 0)));
+      const fill = island.querySelector('.ui-ring-fill');
+      if (fill) fill.style.strokeDashoffset = String(st === 'downloading' ? ISLAND_RING * (1 - p / 100) : (st === 'ready' ? 0 : ISLAND_RING));
+      let label, sub, action = '';
+      if (st === 'downloading') {
+        label = `${tr('Downloading')} ${p}%`; sub = `${ver} · ${tr('restart when it is ready')}`;
+      } else if (st === 'ready') {
+        label = tr('Update ready'); sub = `${ver} · ${tr('restart to install')}`; action = tr('Restart');
+      } else {
+        label = tr('Update available'); sub = ver; action = canNativeInstall ? tr('Update') : tr('Download');
+      }
+      if (islandLabel) islandLabel.textContent = label;
+      if (islandSub) islandSub.textContent = sub;
+      if (islandAction) {
+        islandAction.textContent = action;
+        islandAction.hidden = !action;
+        islandAction.disabled = false;
+      }
+      island.title = st === 'ready' ? `Melodix ${ver} is ready - press Restart to install it` : `Melodix ${ver}`;
+    }
+
     function showUpdatePill() {
-      const pill = document.getElementById('home-update-pill');
-      if (!pill || !latestUpdateInfo || !latestUpdateInfo.version) return;
-      if (!homeBtnEnabled()) { pill.hidden = true; pill.classList.remove('is-shown'); return; }
-      const ver = String(latestUpdateInfo.version).replace(/^v/i, '');
-      const label = pill.querySelector('.home-update-pill-text');
-      if (label) label.textContent = tr(isUpdateDownloaded ? 'New update is ready' : 'New update available');
-      const verEl = document.getElementById('home-update-ver');
-      if (verEl) verEl.textContent = 'v' + ver;
-      pill.title = (isUpdateDownloaded ? 'Melodix ' + ver + ' is ready - click to restart and update' : 'Melodix ' + ver + ' is available - click for details');
-      pill.classList.toggle('is-ready', isUpdateDownloaded);
-      pill.hidden = false;
-      placeUpdatePill();
-      pill.classList.remove('is-compact');
-      requestAnimationFrame(() => pill.classList.add('is-shown'));
-      // After a moment it tucks into a tiny orb; hovering opens it again.
-      clearTimeout(pillCompactTimer);
-      pillCompactTimer = setTimeout(() => pill.classList.add('is-compact'), 7000);
+      if (!island || !latestUpdateInfo || !latestUpdateInfo.version) return;
+      if (!homeBtnEnabled()) {
+        island.hidden = true;
+        island.classList.remove('is-shown', 'is-open');
+        document.body.classList.remove('has-upd-island');
+        return;
+      }
+      setIslandState(isUpdateDownloaded ? 'ready' : (islandDownloading ? 'downloading' : 'available'), islandPct);
+      island.hidden = false;
+      document.body.classList.add('has-upd-island');
+      requestAnimationFrame(() => island.classList.add('is-shown'));
+      islandOpen(isUpdateDownloaded ? 10000 : 6000);
     }
 
-    const homeUpdatePill = document.getElementById('home-update-pill');
-    if (homeUpdatePill) {
-      homeUpdatePill.addEventListener('click', () => {
+    // Download without restarting; the island follows the progress.
+    function startUpdateDownload() {
+      const api2 = window.electronAPI;
+      if (!canNativeInstall) {
+        if (latestUpdateInfo && latestUpdateInfo.htmlUrl) window.open(latestUpdateInfo.htmlUrl, '_blank');
+        return;
+      }
+      if (islandDownloading || isUpdateDownloaded) return;
+      islandDownloading = true;
+      islandPct = 0;
+      upd.downloading = true;
+      setUpdState('downloading', 0);
+      showUpdatePill();
+      if (api2 && api2.updateAction) api2.updateAction('now');
+    }
+
+    function restartToUpdate() {
+      const api2 = window.electronAPI;
+      if (!isUpdateDownloaded || !api2 || !api2.installUpdateNow) return;
+      if (islandLabel) islandLabel.textContent = tr('Restarting...');
+      if (islandAction) islandAction.disabled = true;
+      setTimeout(() => api2.installUpdateNow(), 400);
+    }
+
+    if (islandMain) {
+      islandMain.addEventListener('click', () => {
         if (!latestUpdateInfo) return;
-        // Downloaded already: one click restarts into the new version.
-        if (isUpdateDownloaded && window.electronAPI && window.electronAPI.installUpdateNow) {
-          showToast('Restarting to update Melodix', 'info');
-          setTimeout(() => window.electronAPI.installUpdateNow(), 700);
-          return;
-        }
+        if (!island.classList.contains('is-open')) { islandOpen(8000); return; }
         populateOtaUpdateSheet(latestUpdateInfo);
       });
     }
+    if (islandNotes) islandNotes.addEventListener('click', () => { if (latestUpdateInfo) populateOtaUpdateSheet(latestUpdateInfo); });
+    if (islandAction) {
+      islandAction.addEventListener('click', () => {
+        if (!latestUpdateInfo) return;
+        if (isUpdateDownloaded) restartToUpdate();
+        else startUpdateDownload();
+      });
+    }
+    const homeUpdatePill = island;
 
     const homeToggle = document.getElementById('btn-home-update-toggle');
     if (homeToggle) {
@@ -19903,7 +19981,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         homeToggle.classList.toggle('active', on);
         try { localStorage.setItem('moodex_home_update_btn', on ? '1' : '0'); } catch (_) { }
         if (on && latestUpdateInfo) showUpdatePill();
-        else if (homeUpdatePill) { homeUpdatePill.classList.remove('is-shown'); setTimeout(() => { if (!homeBtnEnabled()) homeUpdatePill.hidden = true; }, 350); }
+        else if (homeUpdatePill) {
+          homeUpdatePill.classList.remove('is-shown', 'is-open');
+          document.body.classList.remove('has-upd-island');
+          setTimeout(() => { if (!homeBtnEnabled()) homeUpdatePill.hidden = true; }, 350);
+        }
       });
     }
 
@@ -19957,13 +20039,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       upd.main.addEventListener('click', () => {
         const api2 = window.electronAPI;
         if (upd.state === 'available') {
-          if (!canNativeInstall) {
-            if (latestUpdateInfo && latestUpdateInfo.htmlUrl) window.open(latestUpdateInfo.htmlUrl, '_blank');
-            return;
-          }
-          upd.downloading = true;
-          setUpdState('downloading', 0);
-          if (api2 && api2.updateAction) api2.updateAction('now');
+          startUpdateDownload();
         } else if (upd.state === 'ready') {
           setUpdState('ready');
           upd.main.disabled = true;
@@ -20109,25 +20185,22 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     }
 
+    // Downloaded: never restart on our own. The island turns into "Update
+    // ready" with a Restart button, so the listener picks the moment.
     const onDownloaded = (info) => {
       isUpdateDownloaded = true;
       upd.downloading = false;
+      islandDownloading = false;
       if (info && !latestUpdateInfo) {
         latestUpdateInfo = { ...info };
       }
       if (isWaitingToRestart) {
-        setTimeout(() => {
-          if (window.electronAPI && window.electronAPI.installUpdateNow) {
-            window.electronAPI.installUpdateNow();
-          } else if (window.electronAPI && window.electronAPI.updateAction) {
-            window.electronAPI.updateAction('now');
-          }
-        }, 600);
-      } else {
-        // Downloaded in the background: no pop-up, the Home pill turns into
-        // "Update ready".
-        showUpdatePill();
+        isWaitingToRestart = false;
+        const spinnerBox = document.getElementById('update-center-spinner');
+        if (spinnerBox) spinnerBox.classList.add('hidden');
+        hideOtaUpdateSheet();
       }
+      showUpdatePill();
       setUpdState('ready');
     };
 
@@ -20154,9 +20227,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       api.onUpdateError(() => {
         const wasManual = manualUpdateCheck;
         restoreButton();
-        if (upd.downloading) {
+        if (upd.downloading || islandDownloading) {
           upd.downloading = false;
+          islandDownloading = false;
           setUpdState('available');
+          if (latestUpdateInfo) setIslandState('available');
           showToast('Update download failed - try again', 'error');
         } else if (wasManual) {
           setUpdState('error');
@@ -20190,7 +20265,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (label) label.textContent = (d?.percent || 0) + '%';
         if (!isUpdateDownloaded) {
           upd.downloading = true;
-          setUpdState('downloading', d?.percent || 0);
+          islandDownloading = true;
+          islandPct = d?.percent || 0;
+          setUpdState('downloading', islandPct);
+          if (island && !island.hidden) setIslandState('downloading', islandPct);
+          else showUpdatePill();
         }
         // While the user waits after "Update", show how far the download is.
         const spinLabel = document.getElementById('update-spinner-label');
@@ -20237,14 +20316,11 @@ document.addEventListener('DOMContentLoaded', async () => {
           return;
         }
 
-        isWaitingToRestart = true;
-        upd.downloading = true;
-        setUpdState('downloading', 0);
-        const spinLabel = document.getElementById('update-spinner-label');
-        if (spinLabel) spinLabel.textContent = typeof t === 'function' ? t('Downloading update...') : 'Downloading update...';
-        if (api && api.updateAction) {
-          api.updateAction('now');
-        }
+        // Download in the background: the sheet closes and the update island
+        // shows the progress, then a Restart button. No automatic restart.
+        if (spinnerBox) spinnerBox.classList.add('hidden');
+        hideOtaUpdateSheet();
+        startUpdateDownload();
       });
     }
 
@@ -22637,7 +22713,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (typeof showToast === 'function') showToast('No playlists to export', 'error');
       return;
     }
-    let appVer = '2.1.0';
+    let appVer = '2.1.1';
     try {
       if (window.electronAPI && window.electronAPI.getAppVersion) {
         const v = await window.electronAPI.getAppVersion();
@@ -24652,7 +24728,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (currentAmbientUrl !== url) return;
       const next = layers[ambientIdx ^ 1];
       const prev = layers[ambientIdx];
-      const gradient = `radial-gradient(circle 550px at 28% 35%, ${c1} 0%, transparent 68%), radial-gradient(circle 550px at 72% 65%, ${c2} 0%, transparent 68%)`;
+      const gradient = `radial-gradient(circle 620px at 28% 35%, ${c1} 0%, transparent 74%), radial-gradient(circle 620px at 72% 65%, ${c2} 0%, transparent 74%)`;
       if (next) {
         next.style.backgroundImage = 'none';
         next.style.background = gradient;
@@ -24974,19 +25050,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       row._targetIndex = undefined;
     }
 
-    cards.forEach((card, j) => {
-      const dist = Math.abs(j - newFocused);
-      card.classList.remove('near', 'far');
-      if (dist === 0) {
-        card.style.zIndex = '10';
-      } else if (dist === 1) {
-        card.classList.add('near');
-        card.style.zIndex = '5';
-      } else {
-        card.classList.add('far');
-        card.style.zIndex = '1';
-      }
-    });
+    // Restyle the cards only when the focused one changes. Removing and
+    // re-adding the same classes on every scroll event made every card
+    // recalculate its style many times per swipe.
+    if (row._classFocus !== newFocused || row._classCount !== cards.length) {
+      row._classFocus = newFocused;
+      row._classCount = cards.length;
+      cards.forEach((card, j) => {
+        const dist = Math.abs(j - newFocused);
+        card.classList.toggle('near', dist === 1);
+        card.classList.toggle('far', dist > 1);
+        const z = dist === 0 ? '10' : (dist === 1 ? '5' : '1');
+        if (card.style.zIndex !== z) card.style.zIndex = z;
+      });
+    }
 
     const prevFocused = (typeof row._focusedIndex === 'number') ? row._focusedIndex : -1;
     if (newFocused !== prevFocused && tracks[newFocused]) {
@@ -25579,19 +25656,30 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // Scroll events arrive many times per frame on a touchpad; update the
+  // carousel at most once per frame.
+  function onScrollFrame(rowEl, fn) {
+    let queued = false;
+    rowEl.addEventListener('scroll', () => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => { queued = false; fn(); });
+    }, { passive: true });
+  }
+
   const vibeGridEl = document.getElementById('home-vibe-grid');
   if (vibeGridEl) {
-    vibeGridEl.addEventListener('scroll', () => {
+    onScrollFrame(vibeGridEl, () => {
       const curTracks = (homeMode === 'recent') ? jumpBackCurrentTracks : myWaveCurrentTracks;
       updateCoverflowCards(vibeGridEl, document.getElementById('my-wave-focused-title'), document.getElementById('my-wave-focused-artist'), document.getElementById('my-wave-ambient-light'), curTracks);
-    }, { passive: true });
+    });
   }
 
   const quickRowEl = document.getElementById('home-quick-play-row');
   if (quickRowEl) {
-    quickRowEl.addEventListener('scroll', () => {
+    onScrollFrame(quickRowEl, () => {
       updateCoverflowCards(quickRowEl, document.getElementById('jump-focused-title'), document.getElementById('jump-focused-artist'), document.getElementById('jump-ambient-light'), jumpBackCurrentTracks);
-    }, { passive: true });
+    });
   }
 
   function renderQuickAccess() {
