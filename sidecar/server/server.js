@@ -2771,6 +2771,11 @@ async function handleSearch(req, res, query, platform = 'ytmusic', limit = 12, o
           const namesOriginal = orig.artistKey && compactName(e.track.title).includes(orig.artistKey);
           const sameLength = Math.abs((Number(e.track.duration) || 0) - (Number(orig.track.duration) || 0)) <= 5;
           if (namesOriginal && sameLength) continue; // same recording again
+          // The artist's music video of the song: longer (story intro), so the
+          // length test misses it. The song version above is the one to play.
+          const origLen = Number(orig.track.duration) || 0;
+          const eLen = Number(e.track.duration) || 0;
+          if (namesOriginal && looksLikeMusicVideo(e.track.title) && (eLen >= origLen - 3 || Math.abs(eLen - origLen) <= 10)) continue;
           const askedFor = e.artistKey && e.artistKey.length >= 3 && qCompact.includes(e.artistKey);
           if (!askedFor && e.artistKey !== orig.artistKey && e.core === orig.core) e.score += 20;
           kept.push(e);
@@ -3192,10 +3197,84 @@ function mainArtistOf(artist) {
   return String(artist || '').split(/\s*(?:,|&|;|\/|\bx\b|\bfeat\.?|\bft\.?|\bwith\b)\s*/i)[0] || '';
 }
 
+// ---------------------------------------------------------------------------
+// Song version instead of the music video.
+//
+// A music video ("Artist - Song (...) feat. @x | Official Music Video") often
+// opens with a story or skit before the song. YouTube Music almost always has
+// the plain song ("Song", by the artist), which starts with the music. When a
+// music video is played, its song version is found once (same song, same
+// artist, not longer than the video), remembered on disk, and played instead.
+// ---------------------------------------------------------------------------
+const MUSIC_VIDEO_RE = /official\s*(?:music\s*)?video|music\s*video|official\s*lyrics?|lyric(?:al|s)?\s*video|visuali[sz]er|\bm\/?v\b|\((?:official\s*)?video\)|\[(?:official\s*)?video\]/i;
+function looksLikeMusicVideo(title) {
+  return MUSIC_VIDEO_RE.test(String(title || ''));
+}
+
+const AUDIO_VERSIONS_PATH = path.join(DATA_DIR, 'audio-versions.json');
+let audioVersions = null; // videoId -> { id, title, artist, thumbnail, duration } | null (none)
+let audioVersionsSaveTimer = null;
+function audioVersionStore() {
+  if (!audioVersions) {
+    audioVersions = new Map();
+    try {
+      const raw = JSON.parse(fs.readFileSync(AUDIO_VERSIONS_PATH, 'utf8'));
+      for (const [k, v] of Object.entries(raw || {})) audioVersions.set(k, v);
+    } catch (_) {}
+  }
+  return audioVersions;
+}
+function rememberAudioVersion(videoId, version) {
+  const store = audioVersionStore();
+  store.set(videoId, version);
+  while (store.size > 3000) store.delete(store.keys().next().value);
+  clearTimeout(audioVersionsSaveTimer);
+  audioVersionsSaveTimer = setTimeout(() => {
+    try { fs.writeFileSync(AUDIO_VERSIONS_PATH, JSON.stringify(Object.fromEntries(store))); } catch (_) {}
+  }, 2000);
+}
+
+// "Nihidu Pemananda - Adarei Kiya (ආදරෙයි කියා) feat. @kaszhmira | Official Music Video" -> "Adarei Kiya"
+function songNameFromVideoTitle(title, artist) {
+  const t = String(title || '')
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, ' ')
+    .replace(/\b(?:feat|ft)\.?\s+@?\S+/gi, ' ')
+    .replace(/@\S+/g, ' ');
+  const a = compactName(mainArtistOf(artist));
+  const parts = t.split(/\s[-–—|]\s/).map((p) => p.trim()).filter(Boolean);
+  const song = parts.find((p) => {
+    if (MUSIC_VIDEO_RE.test(p)) return false;
+    const c = compactName(p);
+    return !(a && c && (c.includes(a) || a.includes(c)));
+  }) || parts[0] || t;
+  return song.replace(MUSIC_VIDEO_RE, ' ').replace(/\s+/g, ' ').trim();
+}
+
+async function findAudioVersion(videoId, title, artist, durationSec) {
+  const store = audioVersionStore();
+  if (store.has(videoId)) return store.get(videoId);
+  const song = songNameFromVideoTitle(title, artist);
+  if (!song) return null;
+  const hits = await ytmusicSearch(`${song} ${mainArtistOf(artist)}`.trim());
+  if (!Array.isArray(hits) || hits.length === 0) return null; // offline/error: try again next time
+  let found = null;
+  for (const c of hits) {
+    if (!c || !c.id || c.id === videoId) continue;
+    if (importMatchLevel(song, artist, 0, c) < 2) continue; // same song AND same artist
+    const cd = Number(c.duration) || 0;
+    // The song version is the video minus its intro/outro: never longer.
+    if (durationSec > 30 && cd > 30 && cd !== 180 && cd > durationSec + 5) continue;
+    found = { id: c.id, title: c.title, artist: c.artist, thumbnail: c.thumbnail, duration: c.duration };
+    break;
+  }
+  rememberAudioVersion(videoId, found);
+  return found;
+}
+
 // Strips "Artist - " from "Artist - Song (Official Video)" before taking the core title.
 function candidateCoreTitle(title, artist) {
   const a = compactName(artist);
-  let t = String(title || '');
+  let t = String(title || '').replace(/@\S+/g, ' ');
   const parts = t.split(/\s[-–—|]\s/);
   if (parts.length > 1 && a) {
     const rest = parts.filter((p) => { const c = compactName(p); return !(c && (a.includes(c) || c.includes(a))); });
@@ -3287,6 +3366,30 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   }
 
   const meta = { title, artist, duration, thumbnail };
+
+  // A music video plays as its song version (no story intro). Decided before
+  // the caches, so a video already saved on disk is not replayed either.
+  let audioVersion = null;
+  const preferAudio = !forShare && !pickedScId && String((parsedUrl.query && parsedUrl.query.preferAudio) || '1') !== '0';
+  if (preferAudio && isRealYtId && looksLikeMusicVideo(title)) {
+    audioVersion = await findAudioVersion(cleanId, title, artist, parseFloat(duration) || 0).catch(() => null);
+    if (audioVersion && audioVersion.id) {
+      cleanId = audioVersion.id;
+      trackUrl = `https://www.youtube.com/watch?v=${audioVersion.id}`;
+    } else {
+      audioVersion = null;
+    }
+  }
+  // Every success response says so, so the player can show the song's name and cover.
+  if (audioVersion) {
+    const origEnd = res.end.bind(res);
+    res.end = (body, ...rest) => {
+      if (typeof body === 'string' && body.startsWith('{"success":true')) {
+        try { const o = JSON.parse(body); o.audioVersion = audioVersion; body = JSON.stringify(o); } catch (_) {}
+      }
+      return origEnd(body, ...rest);
+    };
+  }
 
   if (pickedScId && /^\d{4,}$/.test(pickedScId)) {
     let picked = null;

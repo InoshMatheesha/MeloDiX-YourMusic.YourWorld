@@ -4562,6 +4562,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // The server played a music video's song version (no story intro). The track
+  // takes that song's clean title, artist and cover wherever it is shown; its
+  // own id stays, so likes and playlists keep pointing at it, and the server
+  // remembers the match so later plays go straight to the song.
+  function applyAudioVersion(track, data) {
+    const v = data && data.audioVersion;
+    if (!track || !v || !v.id) return false;
+    const changed = track._audioId !== v.id || (v.title && track.title !== v.title);
+    track._audioId = v.id;
+    if (v.title) track.title = v.title;
+    if (v.artist) track.artist = stripYoutubeTopic(v.artist);
+    if (v.thumbnail) track.thumbnail = v.thumbnail;
+    if (Number(v.duration) > 0) track.duration = Number(v.duration);
+    return changed;
+  }
+  function preferAudioParam() {
+    return (typeof songOnlyEnabled === 'function' && !songOnlyEnabled()) ? '0' : '1';
+  }
+
   let preloadedTrack10sFired = false;
   async function preloadNextTrackStream() {
     if (!state.queue || state.queueIndex < 0) return;
@@ -4569,11 +4588,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (nextTrack && !nextTrack._preloadedStreamUrl && !nextTrack.isCached && nextTrack.platform !== 'local') {
       const qQuality = encodeURIComponent(localStorage.getItem('moodex_audio_quality') || 'medium');
       const qFallback = encodeURIComponent(nextTrack.searchQuery || ((nextTrack.artist ? nextTrack.artist + ' - ' : '') + nextTrack.title));
-      const fetchUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?id=${encodeURIComponent(nextTrack.id || '')}&url=${encodeURIComponent(nextTrack.url || '')}&platform=${encodeURIComponent(nextTrack.platform || 'youtube')}&q=${qFallback}&quality=${qQuality}`;
+      const fetchUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?id=${encodeURIComponent(nextTrack.id || '')}&url=${encodeURIComponent(nextTrack.url || '')}&platform=${encodeURIComponent(nextTrack.platform || 'youtube')}&title=${encodeURIComponent(nextTrack.title || '')}&artist=${encodeURIComponent(nextTrack.artist || '')}&duration=${encodeURIComponent(nextTrack.duration || 0)}&q=${qFallback}&quality=${qQuality}&preferAudio=${preferAudioParam()}`;
       try {
         const res = await fetch(fetchUrl);
         const data = await res.json();
         if (data && data.success && data.streamUrl) {
+          applyAudioVersion(nextTrack, data);
           nextTrack._preloadedStreamUrl = data.streamUrl;
           nextTrack._streamNotice = data.notice || '';
           nextTrack._hasAlternatives = !!data.hasAlternatives;
@@ -4792,7 +4812,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       const qQuality = encodeURIComponent(localStorage.getItem('moodex_audio_quality') || 'medium');
       const qSearch = encodeURIComponent(track.searchQuery || ((track.artist ? track.artist + ' - ' : '') + track.title));
-      const streamInfoUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(resolvedUrl || '')}&id=${encodeURIComponent(resolvedId || '')}&platform=${track.platform || state.platform}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(track.duration || 0)}&thumbnail=${encodeURIComponent(track.thumbnail || '')}&quality=${qQuality}&q=${qSearch}`;
+      const streamInfoUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(resolvedUrl || '')}&id=${encodeURIComponent(resolvedId || '')}&platform=${track.platform || state.platform}&title=${encodeURIComponent(track.title || '')}&artist=${encodeURIComponent(track.artist || '')}&duration=${encodeURIComponent(track.duration || 0)}&thumbnail=${encodeURIComponent(track.thumbnail || '')}&quality=${qQuality}&q=${qSearch}&preferAudio=${preferAudioParam()}`;
       let res;
       try {
         res = await fetch(streamInfoUrl, { signal });
@@ -4816,6 +4836,12 @@ document.addEventListener('DOMContentLoaded', async () => {
         throw new Error((data && data.error) || 'Failed to extract audio stream');
       }
 
+      if (applyAudioVersion(track, data)) {
+        updateNowPlayingUI(track);
+        loadSyncedLyrics(track.title, track.artist, currentToken);
+        if (typeof highlightPlayingRow === 'function') highlightPlayingRow();
+        showToast('Playing the song version, no video intro', 'info', 2600);
+      }
       track._preloadedStreamUrl = data.streamUrl;
       // The server says when it is standing in another version for a song
       // whose original it could not reach (web build).
@@ -8261,7 +8287,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (nextTrack && nextTrack.platform !== 'local') {
           const qUrl = nextTrack.url || '';
           const qId = nextTrack.id || '';
-          const qInfoUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(qUrl)}&id=${encodeURIComponent(qId)}&platform=${nextTrack.platform || state.platform}&title=${encodeURIComponent(nextTrack.title || '')}&artist=${encodeURIComponent(nextTrack.artist || '')}&duration=${encodeURIComponent(nextTrack.duration || 0)}&thumbnail=${encodeURIComponent(nextTrack.thumbnail || '')}`;
+          const qInfoUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(qUrl)}&id=${encodeURIComponent(qId)}&platform=${nextTrack.platform || state.platform}&title=${encodeURIComponent(nextTrack.title || '')}&artist=${encodeURIComponent(nextTrack.artist || '')}&duration=${encodeURIComponent(nextTrack.duration || 0)}&thumbnail=${encodeURIComponent(nextTrack.thumbnail || '')}&preferAudio=${preferAudioParam()}`;
           fetch(qInfoUrl).catch(() => { });
         }
       }
@@ -19789,7 +19815,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   (function initUpdateUI() {
     const api = window.electronAPI;
     const $ = (id) => document.getElementById(id);
-    let currentAppVersion = '2.1.5';
+    let currentAppVersion = '2.1.6';
     if (api && api.getAppVersion) {
       api.getAppVersion().then((v) => {
         if (v) {
@@ -22839,7 +22865,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (typeof showToast === 'function') showToast('No playlists to export', 'error');
       return;
     }
-    let appVer = '2.1.5';
+    let appVer = '2.1.6';
     try {
       if (window.electronAPI && window.electronAPI.getAppVersion) {
         const v = await window.electronAPI.getAppVersion();
