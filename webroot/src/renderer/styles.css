@@ -13134,3 +13134,6 @@ body.has-upd-island .toast-container { top: 52px !important; }
 body.mini .upd-island { display: none !important; }
 body.perf .upd-island, body.perf .upd-island *,
 body.reduce-motion .upd-island, body.reduce-motion .upd-island * { transition-duration: 0.01s !important; animation: none !important; }
+
+/* Mini queue: no entrance animation when the list is re-rendered (drop, remove) */
+.mq-list.mq-no-anim .mq-row { animation: none !important; }

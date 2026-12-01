@@ -6,6 +6,10 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
+#[cfg(windows)]
+mod taskbar;
+mod discord;
+
 const DEFAULT_PORT: u16 = 38472;
 
 #[cfg(windows)]
@@ -772,6 +776,48 @@ fn set_tray_tooltip(app: tauri::AppHandle, text: String) {
     }
 }
 
+// ---------- Discord Rich Presence (see discord.rs) ----------
+// All of these only hand a message to the Discord worker thread.
+
+#[tauri::command]
+fn discord_update(track: serde_json::Value) {
+    discord::update(track);
+}
+#[tauri::command]
+fn discord_clear() {
+    discord::clear();
+}
+#[tauri::command]
+fn discord_set_enabled(enabled: bool) {
+    discord::set_enabled(enabled);
+}
+#[tauri::command]
+fn discord_get_enabled() -> bool {
+    discord::enabled()
+}
+#[tauri::command]
+fn discord_get_connected() -> bool {
+    discord::connected()
+}
+#[tauri::command]
+fn discord_reconnect() -> bool {
+    discord::reconnect();
+    true
+}
+
+/// Now-playing state for the taskbar, Spotify-style: the thumbnail's
+/// play/pause button follows it, and while a song plays the window title (taskbar
+/// hover, Alt+Tab) is "Song - Artist". Plain command, so it runs on the main
+/// thread, where the taskbar objects live.
+#[tauri::command]
+fn set_taskbar_media(window: tauri::WebviewWindow, playing: bool, has_track: bool, title: String) {
+    #[cfg(windows)]
+    taskbar::set_state(playing, has_track);
+    let title = title.trim();
+    let text = if playing && !title.is_empty() { title.chars().take(120).collect::<String>() } else { "Melodix".to_string() };
+    let _ = window.set_title(&text);
+}
+
 #[tauri::command]
 fn toggle_maximize(window: tauri::WebviewWindow) {
     match window.is_maximized() {
@@ -1311,9 +1357,13 @@ fn download_with_progress(app: &tauri::AppHandle, url: &str, dest: &Path) -> Res
             if pct != last_pct {
                 last_pct = pct;
                 let _ = app.emit("update-progress", serde_json::json!({ "percent": pct }));
+                #[cfg(windows)]
+                taskbar::set_progress(app, if pct >= 100 { None } else { Some(pct) });
             }
         }
     }
+    #[cfg(windows)]
+    taskbar::set_progress(app, None);
     Ok(())
 }
 
@@ -1463,6 +1513,13 @@ pub fn run() {
             clear_cache,
             storage_save,
             storage_save_text,
+            set_taskbar_media,
+            discord_update,
+            discord_clear,
+            discord_set_enabled,
+            discord_get_enabled,
+            discord_get_connected,
+            discord_reconnect,
             get_diagnostics,
             pick_files,
             pick_folder,
@@ -1559,6 +1616,9 @@ pub fn run() {
             .build()?;
 
             disable_browser_keys(&win);
+            // Taskbar thumbnail buttons; hooked before the window is first shown.
+            #[cfg(windows)]
+            taskbar::install(app.handle(), &win);
             if let Err(e) = build_tray(app) {
                 launch_log(&format!("[melodix] tray failed: {e}"));
             }

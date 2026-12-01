@@ -2060,7 +2060,7 @@ dependencies = [
 
 [[package]]
 name = "melodix"
-version = "2.1.1"
+version = "2.1.2"
 dependencies = [
  "dirs 5.0.1",
  "open",
@@ -2073,6 +2073,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "ureq",
  "webview2-com",
+ "windows",
  "windows-core",
  "winreg",
 ]

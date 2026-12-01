@@ -3041,7 +3041,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     ctx.fillStyle = color;
     if (style === 'liquid') { drawConnectedLiquidWave(ctx, w, h, heights); return; }
 
-    const gap = 2;
+    // Gap scales with the bar width: a fixed 2px all but vanished between the
+    // ~48px bars of a wide playbar, so they looked merged into one block.
+    const gap = Math.max(2, Math.min(8, (w / n) * 0.18));
     const barW = Math.max(2, (w - gap * (n - 1)) / n);
     const startX = Math.max(0, (w - (n * barW + gap * (n - 1))) / 2);
     const clampH = v => Math.max(2, Math.min(h - 2, v));
@@ -3427,17 +3429,22 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const usableHeight = Math.max(10, h - minHeight - 2);
 
                 const isConn = isVizConnectedMode();
-                for (let i = 0; i < barCount; i++) {
+                // Mirrored around the centre, like the playbar: bass in the
+                // middle, highs towards both edges. Drawn left to right from
+                // low to high frequencies it leaned heavily to one side.
+                const half = barCount / 2;
+                for (let i = 0; i < half; i++) {
                   const b0 = i * 2;
                   const b1 = Math.min(63, b0 + 1);
                   const raw = ((vizPrev[b0] || 0) + (vizPrev[b1] || 0)) * 0.5;
-
                   const norm = raw / 255;
                   const compressed = Math.pow(norm, 1.3) * 0.78;
-                  const targetHeight = minHeight + compressed * usableHeight;
-
-                  const barH = targetHeight;
-                  tvkSmoothedHeights[i] = barH;
+                  const barH = minHeight + compressed * usableHeight;
+                  tvkSmoothedHeights[half - 1 - i] = barH;
+                  tvkSmoothedHeights[half + i] = barH;
+                }
+                for (let i = 0; i < barCount; i++) {
+                  const barH = tvkSmoothedHeights[i];
 
                   if (!isConn) {
                     const x = startX + i * (barWidth + gap);
@@ -10979,7 +10986,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     return row;
   }
 
-  function renderTracks(container, tracks, context = 'search') {
+  // opts.keepScroll: re-rendering the same list (queue reorder or remove).
+  // Emptying the container let the page collapse for a moment, the browser
+  // clamped the scroll to the top, and a song dropped far down the queue
+  // jumped the view back to the start.
+  function renderTracks(container, tracks, context = 'search', opts = {}) {
     if (!container) return;
 
     const scrollParent = document.querySelector('.main-content');
@@ -10987,9 +10998,18 @@ document.addEventListener('DOMContentLoaded', async () => {
       scrollParent.removeEventListener('scroll', container._vScrollHandler);
     }
 
+    const keepTop = (opts.keepScroll && scrollParent) ? scrollParent.scrollTop : null;
+    if (keepTop !== null) container.style.minHeight = `${container.offsetHeight}px`;
+    const restoreScroll = () => {
+      if (keepTop === null) return;
+      container.style.minHeight = '';
+      if (scrollParent.scrollTop !== keepTop) scrollParent.scrollTop = keepTop;
+    };
+
     container.innerHTML = '';
 
     if (!tracks || tracks.length === 0) {
+      container.style.minHeight = '';
       container.style.paddingTop = '0px';
       container.style.paddingBottom = '0px';
       const emptyMessages = {
@@ -11097,7 +11117,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     container._hasInitialRendered = false;
     container._lastStartIndex = -1;
     container._lastEndIndex = -1;
+    if (keepTop !== null) container._hasInitialRendered = true; // no entrance animation on a re-render
     renderChunk();
+    if (keepTop !== null) {
+      restoreScroll();
+      renderChunk(); // rows for the restored position
+    }
   }
 
   function highlightPlayingRow() {
@@ -12023,7 +12048,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Now playing first, then up next; already-played songs stay in the queue for Previous.
     const start = queueViewStart();
     el.queueTracksList._queueOffset = start;
-    renderTracks(el.queueTracksList, state.queue.slice(start), 'queue');
+    // Keep the scroll position: after a drag-reorder (or removing a song) the
+    // view used to jump back to the top of the queue.
+    const sameList = el.queueTracksList._renderedOnce && state.currentView === 'queue';
+    el.queueTracksList._renderedOnce = true;
+    renderTracks(el.queueTracksList, state.queue.slice(start), 'queue', { keepScroll: sameList });
 
     el.queueTracksList.querySelectorAll('.track-row').forEach((row, idx) => {
       const actions = row.querySelector('.track-row-actions');
@@ -13751,8 +13780,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     btn.classList.toggle('playing', !!playing);
   }
 
+  // Taskbar (Rust): thumbnail play/pause button and "Song - Artist" window
+  // title. Sent only when something changed.
+  let lastTaskbarSig = '';
+  function syncTaskbarMedia(playing) {
+    const api = window.electronAPI;
+    if (!api || !api.setTaskbarMedia) return;
+    const t = state.currentTrack;
+    const title = t ? [t.title, t.artist].filter(Boolean).join(' - ') : '';
+    const sig = `${playing ? 1 : 0}|${t ? 1 : 0}|${title}`;
+    if (sig === lastTaskbarSig) return;
+    lastTaskbarSig = sig;
+    api.setTaskbarMedia(!!playing, !!t, title);
+  }
+
   function updatePlayPauseButton(isPlaying, isBuffering = false) {
     const actuallyPlaying = isPauseFading ? false : !!(isPlaying !== undefined ? isPlaying : (state.isPlaying || (el.nativeAudio && !el.nativeAudio.paused && !el.nativeAudio.ended)));
+    // A song that is loading counts as playing: its button should offer Pause.
+    syncTaskbarMedia(actuallyPlaying || isBuffering);
     const tvkBtn = document.getElementById('btn-tvk-play');
     const tvkPlayIcon = document.getElementById('tvk-play-icon');
     const tvkPauseIcon = document.getElementById('tvk-pause-icon');
@@ -14976,8 +15021,15 @@ document.addEventListener('DOMContentLoaded', async () => {
             <button type="button" class="mq-row-remove" title="${escapeHtml(t('Remove from queue'))}" aria-label="${escapeHtml(t('Remove from queue'))}">${ICON_X}</button>`;
           frag.appendChild(row);
         }
+        // A re-render (drop, remove, next song) keeps the scroll position and
+        // skips the staggered entrance; replaying it after a drop looked like
+        // the list jumping back to the top.
+        const keepTop = elList.scrollTop;
+        const rerender = elList.childElementCount > 0 && !elList.querySelector('.mq-empty');
+        elList.classList.toggle('mq-no-anim', rerender);
         elList.innerHTML = '';
         elList.appendChild(frag);
+        if (rerender && elList.scrollTop !== keepTop) elList.scrollTop = keepTop;
         if (q.length > end) {
           const more = document.createElement('div');
           more.className = 'mq-more';
@@ -15038,6 +15090,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     function open() {
       isOpen = true;
       mount();
+      elList.innerHTML = ''; // opening plays the entrance animation again
       render();
       root.classList.remove('mq-closing');
       root.classList.add('open');
@@ -19673,40 +19726,60 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  if (el.btnResetAudio) {
-    el.btnResetAudio.addEventListener('click', () => {
+  // "Reset audio settings". It never worked in the Tauri build: the handler
+  // was attached to el.btnResetAudio, which the element map never defined.
+  // Now every slider glides back to its default (like switching presets),
+  // and the enhancer and loudness normalisation switch off.
+  function refreshAudioSliderFills() {
+    document.querySelectorAll('#audio-settings-modal input[type="range"]').forEach(input => {
+      const wrap = input.closest('.sl');
+      if (!wrap) return;
+      const min = input.min === '' ? 0 : parseFloat(input.min);
+      const max = input.max === '' ? 100 : parseFloat(input.max);
+      wrap.style.setProperty('--v', max > min ? (parseFloat(input.value) - min) / (max - min) : 0);
+    });
+  }
+  const btnResetAudio = el.btnResetAudio || document.getElementById('btn-reset-audio');
+  if (btnResetAudio) {
+    btnResetAudio.addEventListener('click', () => {
+      const defaults = () => ({ ...DEFAULT_AUDIO_SETTINGS, eq: { ...DEFAULT_AUDIO_SETTINGS.eq }, eqBands: [...DEFAULT_AUDIO_SETTINGS.eqBands] });
       state.activePresetId = 'p_default';
-      state.audioSettings = { speed: 1.0, speedPitch: 1.0, pitch: 0, reverb: 0, distortion: 0, volume: 1.0, echo: 0, eq: { low: 0, mid: 0, high: 0 }, eqBands: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
       state.hqSettings = { engine: 'hqmusic-3', preset: 'studio', vocal: 0, air: 0, bass: 0 };
       state.hqEnabled = false;
-
       localStorage.setItem('moodex_hq_enabled', '0');
       updateHqRouting();
       localStorage.setItem('moodex_audio_normalize', '0');
       const toggleNorm = document.getElementById('toggle-normalize');
       if (toggleNorm) toggleNorm.classList.remove('active');
       if (typeof resetLevelWatcher === 'function') resetLevelWatcher();
-      if (audioEngine && typeof audioEngine.setNormalizeGainDb === 'function') {
-        audioEngine.setNormalizeGainDb(0);
-      }
+      if (audioEngine && typeof audioEngine.setNormalizeGainDb === 'function') audioEngine.setNormalizeGainDb(0);
       document.querySelectorAll('#audio-settings-modal .effect-switch-btn').forEach(btn => btn.classList.remove('active'));
-
-      syncSettingsSlidersToState();
-
-      document.querySelectorAll('#audio-settings-modal input[type="range"]').forEach(input => {
-        const wrap = input.closest('.sl');
-        if (wrap) {
-          const min = input.min === '' ? 0 : parseFloat(input.min);
-          const max = input.max === '' ? 100 : parseFloat(input.max);
-          const rawRatio = max > min ? (parseFloat(input.value) - min) / (max - min) : 0;
-          wrap.style.setProperty('--v', rawRatio);
-        }
-      });
-
-      applyAudioSettings();
       applyHqSettings();
-      renderPresets();
-      showToast('Audio settings reset');
+
+      const finish = () => {
+        state.audioSettings = defaults();
+        syncSettingsSlidersToState();
+        refreshAudioSliderFills();
+        applyAudioSettings();
+        renderPresets();
+      };
+      const smooth = localStorage.getItem('moodex_smooth_presets') !== 'false' && !document.body.classList.contains('perf');
+      btnResetAudio.disabled = true;
+      setTimeout(() => { btnResetAudio.disabled = false; }, 500);
+      if (!smooth) {
+        finish();
+      } else {
+        initAudioContext();
+        const from = JSON.parse(JSON.stringify(state.audioSettings));
+        tweenSettings(from, defaults(), 450, (cur) => {
+          state.audioSettings = { ...state.audioSettings, ...cur };
+          syncSettingsSlidersToState();
+          refreshAudioSliderFills();
+          applyAudioSettings();
+        });
+        setTimeout(finish, 470); // land exactly on the defaults
+      }
+      showToast('Audio settings reset', 'success');
     });
   }
 
@@ -19725,7 +19798,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   (function initUpdateUI() {
     const api = window.electronAPI;
     const $ = (id) => document.getElementById(id);
-    let currentAppVersion = '2.1.1';
+    let currentAppVersion = '2.1.2';
     if (api && api.getAppVersion) {
       api.getAppVersion().then((v) => {
         if (v) {
@@ -22713,7 +22786,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (typeof showToast === 'function') showToast('No playlists to export', 'error');
       return;
     }
-    let appVer = '2.1.1';
+    let appVer = '2.1.2';
     try {
       if (window.electronAPI && window.electronAPI.getAppVersion) {
         const v = await window.electronAPI.getAppVersion();

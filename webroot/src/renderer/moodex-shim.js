@@ -228,16 +228,25 @@
     // --- audio output ---
     getAudioOutputInfo: resolveTo({}),
 
-    // --- discord rich presence (staged); the now-playing info feeds the tray tooltip ---
+    // --- taskbar: thumbnail play/pause/next/previous buttons + window title ---
+    setTaskbarMedia: function (playing, hasTrack, title) {
+      invoke('set_taskbar_media', { playing: !!playing, hasTrack: !!hasTrack, title: String(title || '') }).catch(noop);
+    },
+
+    // --- Discord Rich Presence (Rust, discord.rs); the now-playing info also feeds the tray tooltip ---
     discordRpcUpdate: function (p) {
       var text = p && p.title ? (p.title + (p.artist ? ' - ' + p.artist : '')) : '';
       invoke('set_tray_tooltip', { text: text ? ('Melodix: ' + text).slice(0, 120) : '' }).catch(noop);
+      if (p) invoke('discord_update', { track: p }).catch(noop);
     },
-    discordRpcClear: function () { invoke('set_tray_tooltip', { text: '' }).catch(noop); },
-    discordRpcSetEnabled: noop,
-    discordRpcGetEnabled: resolveTo(false),
-    discordRpcGetConnected: resolveTo(false),
-    discordRpcReconnect: resolveTo(false),
+    discordRpcClear: function () {
+      invoke('set_tray_tooltip', { text: '' }).catch(noop);
+      invoke('discord_clear').catch(noop);
+    },
+    discordRpcSetEnabled: function (on) { invoke('discord_set_enabled', { enabled: !!on }).catch(noop); },
+    discordRpcGetEnabled: function () { return invoke('discord_get_enabled').catch(resolveTo(false)); },
+    discordRpcGetConnected: function () { return invoke('discord_get_connected').catch(resolveTo(false)); },
+    discordRpcReconnect: function () { return invoke('discord_reconnect').catch(resolveTo(false)); },
 
     // --- google / youtube music import (staged; no-op for now) ---
     googleLogin: resolveTo({ ok: false }),
