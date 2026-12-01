@@ -167,9 +167,16 @@ fn activity(track: &Value, with_status_type: bool) -> Value {
         timestamps["end"] = json!(start + duration as i64);
     }
     let mut assets = json!({ "large_text": clip(&format!("{} • Melodix", if title.is_empty() { "Music" } else { &title }), 128) });
+    // "melodix" is the logo uploaded to the Melodix Discord app (Rich Presence
+    // art assets): a small badge on the cover, or the picture itself when the
+    // song has no web cover.
     let thumb = s("thumbnail");
     if thumb.starts_with("https://") && thumb.len() <= 512 {
         assets["large_image"] = json!(thumb);
+        assets["small_image"] = json!("melodix");
+        assets["small_text"] = json!("Melodix");
+    } else {
+        assets["large_image"] = json!("melodix");
     }
     let mut buttons = Vec::new();
     let url = s("url");

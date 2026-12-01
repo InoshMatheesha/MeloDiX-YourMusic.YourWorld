@@ -1,6 +1,6 @@
 {
   "name": "melodix-tauri",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "private": true,
   "description": "Melodix - Tauri (Rust) shell for the Moodex/Melodix music player",
   "scripts": {

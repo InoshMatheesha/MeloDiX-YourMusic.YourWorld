@@ -229,8 +229,8 @@
     getAudioOutputInfo: resolveTo({}),
 
     // --- taskbar: thumbnail play/pause/next/previous buttons + window title ---
-    setTaskbarMedia: function (playing, hasTrack, title) {
-      invoke('set_taskbar_media', { playing: !!playing, hasTrack: !!hasTrack, title: String(title || '') }).catch(noop);
+    setTaskbarMedia: function (playing, hasTrack, title, artist, thumbnail) {
+      invoke('set_taskbar_media', { playing: !!playing, hasTrack: !!hasTrack, title: String(title || ''), artist: String(artist || ''), thumbnail: String(thumbnail || '') }).catch(noop);
     },
 
     // --- Discord Rich Presence (Rust, discord.rs); the now-playing info also feeds the tray tooltip ---

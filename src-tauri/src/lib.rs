@@ -8,9 +8,17 @@ use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 
 #[cfg(windows)]
 mod taskbar;
+#[cfg(windows)]
+mod media;
 mod discord;
 
 const DEFAULT_PORT: u16 = 38472;
+
+// WebView2 arguments for every window (they share one environment, so they
+// must match). wry's defaults, plus HardwareMediaKeyHandling off: WebView2's
+// own Windows media session came from msedgewebview2.exe and showed as
+// "Unknown app"; Melodix registers its own instead (media.rs).
+const WEBVIEW_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,HardwareMediaKeyHandling";
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -810,11 +818,22 @@ fn discord_reconnect() -> bool {
 /// hover, Alt+Tab) is "Song - Artist". Plain command, so it runs on the main
 /// thread, where the taskbar objects live.
 #[tauri::command]
-fn set_taskbar_media(window: tauri::WebviewWindow, playing: bool, has_track: bool, title: String) {
+fn set_taskbar_media(
+    window: tauri::WebviewWindow,
+    playing: bool,
+    has_track: bool,
+    title: String,
+    artist: Option<String>,
+    thumbnail: Option<String>,
+) {
+    let artist = artist.unwrap_or_default();
     #[cfg(windows)]
-    taskbar::set_state(playing, has_track);
-    let title = title.trim();
-    let text = if playing && !title.is_empty() { title.chars().take(120).collect::<String>() } else { "Melodix".to_string() };
+    {
+        taskbar::set_state(playing, has_track);
+        media::update(playing, has_track, title.trim(), artist.trim(), thumbnail.as_deref().unwrap_or(""));
+    }
+    let full = [title.trim(), artist.trim()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(" - ");
+    let text = if playing && !full.is_empty() { full.chars().take(120).collect::<String>() } else { "Melodix".to_string() };
     let _ = window.set_title(&text);
 }
 
@@ -1469,6 +1488,9 @@ fn boot_script(token: &str, version: &str) -> String {
 }
 
 pub fn run() {
+    // Melodix's app identity for Windows (media pop-up name and icon).
+    #[cfg(windows)]
+    media::set_app_id();
     // Before anything reads settings from the data folder.
     migrate_legacy_data();
     let token = make_token();
@@ -1582,6 +1604,7 @@ pub fn run() {
                 .shadow(false)
                 .always_on_top(true)
                 .center()
+                .additional_browser_args(WEBVIEW_ARGS)
                 .initialization_script(&splash_js)
                 .build()
                 {
@@ -1601,24 +1624,46 @@ pub fn run() {
 
             // Build the main window with the injected bootstrap + Electron shim glue.
             let script = boot_script(&token, &version);
-            let win = WebviewWindowBuilder::new(
-                app,
-                "main",
-                WebviewUrl::App("src/renderer/index.html".into()),
-            )
-            .title("Melodix")
-            .inner_size(1200.0, 800.0)
-            .min_inner_size(900.0, 600.0)
-            .decorations(false)
-            .background_color(tauri::window::Color(11, 11, 15, 255))
-            .visible(false)
-            .initialization_script(&script)
-            .build()?;
+            // WebView2 refuses to start (0x8007139F) while browser processes
+            // from a Melodix that used other WebView2 arguments are still
+            // closing, e.g. the first start right after an update. They exit
+            // within moments, so wait and retry instead of failing to start.
+            let mut attempt = 0;
+            let win = loop {
+                let built = WebviewWindowBuilder::new(
+                    app,
+                    "main",
+                    WebviewUrl::App("src/renderer/index.html".into()),
+                )
+                .title("Melodix")
+                .inner_size(1200.0, 800.0)
+                .min_inner_size(900.0, 600.0)
+                .decorations(false)
+                .background_color(tauri::window::Color(11, 11, 15, 255))
+                .visible(false)
+                .additional_browser_args(WEBVIEW_ARGS)
+                .initialization_script(&script)
+                .build();
+                match built {
+                    Ok(w) => break w,
+                    Err(e) if attempt < 12 => {
+                        attempt += 1;
+                        launch_log(&format!("[melodix] main window not ready (attempt {attempt}): {e}"));
+                        if let Some(stale) = app.get_webview_window("main") {
+                            let _ = stale.destroy();
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(700));
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            };
 
             disable_browser_keys(&win);
             // Taskbar thumbnail buttons; hooked before the window is first shown.
             #[cfg(windows)]
             taskbar::install(app.handle(), &win);
+            #[cfg(windows)]
+            media::install(app.handle(), &win);
             if let Err(e) = build_tray(app) {
                 launch_log(&format!("[melodix] tray failed: {e}"));
             }

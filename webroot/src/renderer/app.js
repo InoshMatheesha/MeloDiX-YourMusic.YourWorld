@@ -13787,11 +13787,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     const api = window.electronAPI;
     if (!api || !api.setTaskbarMedia) return;
     const t = state.currentTrack;
-    const title = t ? [t.title, t.artist].filter(Boolean).join(' - ') : '';
-    const sig = `${playing ? 1 : 0}|${t ? 1 : 0}|${title}`;
+    const title = t ? String(t.title || '') : '';
+    const artist = t ? String(t.artist || '') : '';
+    // Cover for the Windows media pop-up: a web URL only (it fetches it itself).
+    let thumb = '';
+    if (t) {
+      const art = (typeof getTrackArt === 'function') ? getTrackArt(t) : null;
+      const cands = [art && art.cover, typeof getTrackThumbUrl === 'function' ? getTrackThumbUrl(t) : '', t.thumbnail, t.cover];
+      thumb = cands.find(u => typeof u === 'string' && /^https?:\/\//.test(u) && !u.includes('127.0.0.1')) || '';
+    }
+    const sig = `${playing ? 1 : 0}|${t ? 1 : 0}|${title}|${artist}|${thumb}`;
     if (sig === lastTaskbarSig) return;
     lastTaskbarSig = sig;
-    api.setTaskbarMedia(!!playing, !!t, title);
+    api.setTaskbarMedia(!!playing, !!t, title, artist, thumb);
   }
 
   function updatePlayPauseButton(isPlaying, isBuffering = false) {
@@ -19781,7 +19789,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   (function initUpdateUI() {
     const api = window.electronAPI;
     const $ = (id) => document.getElementById(id);
-    let currentAppVersion = '2.1.4';
+    let currentAppVersion = '2.1.5';
     if (api && api.getAppVersion) {
       api.getAppVersion().then((v) => {
         if (v) {
@@ -19851,6 +19859,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
 
     function populateOtaUpdateSheet(info) {
+      // The update island shows the notes; the sheet is only the fallback
+      // for people who switched the island off.
+      if (typeof islandShowNotes === 'function' && islandShowNotes(info)) return;
       const modal = document.getElementById('update-modal');
       const sheet = document.getElementById('update-sheet-card');
       const spinnerBox = document.getElementById('update-center-spinner');
@@ -19938,7 +19949,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       clearTimeout(islandCollapseTimer);
       if (ms) {
         islandCollapseTimer = setTimeout(function collapse() {
-          if (island.matches(':hover, :focus-within')) { islandCollapseTimer = setTimeout(collapse, 1500); return; }
+          if (island.classList.contains('is-expanded') || island.matches(':hover, :focus-within')) { islandCollapseTimer = setTimeout(collapse, 1500); return; }
           island.classList.remove('is-open');
         }, ms);
       }
@@ -20012,14 +20023,73 @@ document.addEventListener('DOMContentLoaded', async () => {
       setTimeout(() => api2.installUpdateNow(), 400);
     }
 
+    // "What's new" lives in the island too: it grows into a card with the
+    // release notes (headings, bullets, bold), the actions stay on top. Click
+    // outside or press Esc to shrink it back. Replaces the bottom sheet.
+    function renderReleaseNotes(md) {
+      const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+      const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/`([^`]+)`/g, '<code>$1</code>');
+      // The signature / checksum block after "---" is for the download page.
+      const text = String(md || '').split(/\r?\n-{3,}\s*\r?\n/)[0].replace(/<img[^>]*>/gi, '');
+      let html = '';
+      let inList = false;
+      for (const raw of text.split(/\r?\n/)) {
+        const line = raw.trim();
+        const item = line.match(/^[-*]\s+(.*)$/);
+        if (item) {
+          if (!inList) { html += '<ul>'; inList = true; }
+          html += `<li>${inline(item[1])}</li>`;
+          continue;
+        }
+        if (inList) { html += '</ul>'; inList = false; }
+        if (!line) continue;
+        const head = line.match(/^#{1,6}\s+(.*)$/);
+        html += head ? `<h4>${inline(head[1])}</h4>` : `<p>${inline(line)}</p>`;
+      }
+      if (inList) html += '</ul>';
+      return html || `<p>${esc('Bug fixes and improvements.')}</p>`;
+    }
+
+    function islandShowNotes(info) {
+      if (!island || !info || !homeBtnEnabled()) return false;
+      if (!latestUpdateInfo) latestUpdateInfo = { ...info };
+      showUpdatePill();
+      const ver = 'v' + String(info.version || '').replace(/^v/i, '');
+      const titleEl = document.getElementById('upd-island-notes-title');
+      const dateEl = document.getElementById('upd-island-notes-date');
+      const bodyEl = document.getElementById('upd-island-notes-body');
+      if (titleEl) titleEl.textContent = `${tr("What's new in")} ${ver}`;
+      if (dateEl) dateEl.textContent = (typeof formatRelativeReleaseTime === 'function') ? formatRelativeReleaseTime(info.publishedAt || '') : '';
+      if (bodyEl) { bodyEl.innerHTML = renderReleaseNotes(info.releaseNotes || ''); bodyEl.scrollTop = 0; }
+      clearTimeout(islandCollapseTimer);
+      island.classList.add('is-open', 'is-expanded');
+      const panel = document.getElementById('upd-island-notes-panel');
+      if (panel) panel.setAttribute('aria-hidden', 'false');
+      return true;
+    }
+    function islandHideNotes() {
+      if (!island || !island.classList.contains('is-expanded')) return;
+      island.classList.remove('is-expanded');
+      const panel = document.getElementById('upd-island-notes-panel');
+      if (panel) panel.setAttribute('aria-hidden', 'true');
+      islandOpen(2500);
+    }
+    document.addEventListener('pointerdown', (e) => {
+      if (island && island.classList.contains('is-expanded') && !island.contains(e.target)) islandHideNotes();
+    }, true);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') islandHideNotes(); });
+
     if (islandMain) {
       islandMain.addEventListener('click', () => {
         if (!latestUpdateInfo) return;
         if (!island.classList.contains('is-open')) { islandOpen(8000); return; }
-        populateOtaUpdateSheet(latestUpdateInfo);
+        if (island.classList.contains('is-expanded')) islandHideNotes(); else islandShowNotes(latestUpdateInfo);
       });
     }
-    if (islandNotes) islandNotes.addEventListener('click', () => { if (latestUpdateInfo) populateOtaUpdateSheet(latestUpdateInfo); });
+    if (islandNotes) islandNotes.addEventListener('click', () => {
+      if (!latestUpdateInfo) return;
+      if (island.classList.contains('is-expanded')) islandHideNotes(); else islandShowNotes(latestUpdateInfo);
+    });
     if (islandAction) {
       islandAction.addEventListener('click', () => {
         if (!latestUpdateInfo) return;
@@ -22769,7 +22839,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (typeof showToast === 'function') showToast('No playlists to export', 'error');
       return;
     }
-    let appVer = '2.1.4';
+    let appVer = '2.1.5';
     try {
       if (window.electronAPI && window.electronAPI.getAppVersion) {
         const v = await window.electronAPI.getAppVersion();
