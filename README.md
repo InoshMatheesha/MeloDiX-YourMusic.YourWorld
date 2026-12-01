@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="webroot/assets/logo.png" alt="MeloDiX - Your Music. Your World 🎧" width="180">
+  <img src="github/readme/logo.png" alt="MeloDiX - Your Music. Your World 🎧" width="180">
 </p>
 
 <p align="center">
@@ -162,6 +162,12 @@ Grab the latest build from the
 | :-- | :-- | :-- |
 | **Windows** (x64) | `Melodix_<version>_x64-setup.exe` | One-click installer. Your data is kept if you reinstall or update. |
 
+> **"Windows protected your PC"?** Melodix is signed by its publisher **MoOdY69**,
+> but with a self-signed certificate, which SmartScreen does not know yet. Click
+> **More info → Run anyway**. To check you have the real file, right-click it →
+> **Properties → Digital Signatures**: the signer should be *MoOdY69*, and the
+> SHA-256 should match the one in the release notes.
+
 ### Required tools
 
 Downloading and converting tracks needs **yt-dlp** and **ffmpeg**. You do not have
@@ -226,9 +232,10 @@ Tauri CLI - the app bundles its own `node.exe` for the search/streaming backend)
 git clone https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld.git
 cd MeloDiX-YourMusic.YourWorld
 $env:Path = "$env:USERPROFILE\.cargo\bin;C:\msys64\mingw64\bin;$env:Path"
+powershell -ExecutionPolicy Bypass -File scripts\fetch-node.ps1   # bundled Node runtime
 npm install
 npx tauri dev      # run from source
-npx tauri build    # release build + NSIS installer
+npx tauri build    # release build + NSIS installer (signed when a certificate is set up)
 ```
 
 See [BUILD.md](BUILD.md) for the full architecture notes and the staged roadmap
@@ -242,6 +249,8 @@ gh release create v<version> --latest --title "Melodix v<version>" --notes "..."
   src-tauri/target/release/bundle/nsis/Melodix_<version>_x64-setup.exe
 ```
 
+Signing and the full checklist are in [BUILD.md](BUILD.md#code-signing).
+
 Installed copies pick up the new release on their own (shown as the *Update
 available* pill on Home), or straight away from **Settings -> About -> Check for
 updates**.
@@ -252,6 +261,8 @@ updates**.
 src-tauri/    Rust shell - window, tray, startup/update settings, the updater
 webroot/      The UI - app.js, audio.js (Web Audio chain), shapes.js, styles.css
 sidecar/      Local backend (Node) - search, streaming, yt-dlp/ffmpeg management
+scripts/      fetch-node.ps1 (bundled Node runtime), sign.ps1 (code signing)
+github/       README images
 ```
 
 ---
@@ -333,7 +344,6 @@ Thank you for making it open source. 💜
 ### Built with
 
 - [Tauri](https://tauri.app/) - the Rust desktop shell, on top of Windows' own WebView2
-- [Tone.js](https://tonejs.github.io/) - audio processing
 - [hls.js](https://github.com/video-dev/hls.js) - adaptive streaming
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/) - media fetching and conversion
 - [Material Design 3](https://m3.material.io/) - the design language
@@ -341,7 +351,7 @@ Thank you for making it open source. 💜
 ---
 
 <p align="center">
-  <img src="webroot/assets/logo.png" width="64" alt="Melodix"><br>
+  <img src="github/readme/logo.png" width="64" alt="Melodix"><br>
   <b>Melodix</b> - Your Music. Your World.<br>
   <sub>Made with 💜 by <a href="https://github.com/InoshMatheesha">Inosh Matheesha</a> · based on <a href="https://github.com/rootscripts/riff">Riff</a> by rootscripts</sub>
 </p>

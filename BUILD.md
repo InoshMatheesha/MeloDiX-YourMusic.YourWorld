@@ -46,13 +46,73 @@ and passed to the sidecar via the `MOODEX_TOKEN` env var.
 ```powershell
 # from this folder
 $env:Path = "$env:USERPROFILE\.cargo\bin;C:\msys64\mingw64\bin;$env:Path"
+powershell -ExecutionPolicy Bypass -File scripts\fetch-node.ps1   # bundled Node runtime (once)
 npm install            # installs @tauri-apps/cli (once)
-npx tauri build        # release build + NSIS installer
+npx tauri build        # release build + signed NSIS installer
 ```
+
+`sidecar/runtime/node.exe` is not in git (~90 MB). `scripts/fetch-node.ps1`
+downloads the official build and only keeps it if both the pinned SHA-256 and
+the OpenJS Foundation signature check out.
 
 Outputs:
 - `src-tauri/target/release/melodix.exe` — the app binary
-- `src-tauri/target/release/bundle/nsis/Melodix_2.0.9_x64-setup.exe` — installer
+- `src-tauri/target/release/bundle/nsis/Melodix_2.1.0_x64-setup.exe` — installer
+
+## Code signing
+
+`tauri build` calls `scripts/sign.ps1` (via `bundle.windows.signCommand`) for
+`melodix.exe` and for the installer. Each signature is SHA-256 and timestamped,
+so it stays valid after the certificate expires. The certificate is found in
+this order:
+
+1. `MELODIX_SIGN_PFX` (+ `MELODIX_SIGN_PASSWORD`): a .pfx file
+2. `MELODIX_SIGN_THUMBPRINT`: a certificate in `Cert:\CurrentUser\My`
+3. a code-signing certificate for `CN=MoOdY69` in `Cert:\CurrentUser\My`
+
+With none available the build still succeeds, unsigned, with a warning.
+
+The easiest way to make a signed release is
+`powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1`. It also
+sets `TAURI_WINDOWS_SIGNTOOL_PATH`, which the Tauri NSIS bundler needs when
+signtool is not in a Windows SDK folder (it ignores PATH), and prints the
+signatures and the installer's SHA-256 at the end. Files that already carry a
+valid third-party signature (such as Microsoft's `WebView2Loader.dll`) are
+left as they are.
+Machine-specific settings (signtool path, thumbprint) go in `signing/local.ps1`,
+which is git-ignored. Never commit `.pfx` files or passwords.
+
+The publisher's current certificate is self-signed (`CN=MoOdY69`). Files are
+signed and tamper-evident, but Windows SmartScreen still shows "Unknown
+publisher" until a CA-issued certificate is used (for example SignPath
+Foundation, free for open source, or a Certum Open Source certificate). Moving
+to one needs no code change: point `MELODIX_SIGN_THUMBPRINT` or
+`MELODIX_SIGN_PFX` at it.
+
+The in-app updater only installs an update signed with the same certificate as
+the installed Melodix, or with one Windows fully trusts, so a later switch to a
+CA certificate still updates everyone.
+
+Check a build:
+
+```powershell
+Get-AuthenticodeSignature src-tauri\target\release\bundle\nsis\Melodix_*_x64-setup.exe |
+  Format-List Status, SignerCertificate, TimeStamperCertificate
+```
+
+## Release checklist
+
+1. Bump the version in `package.json`, `src-tauri/Cargo.toml`,
+   `src-tauri/tauri.conf.json`, the two `appVer`/`currentAppVersion` strings in
+   `webroot/src/renderer/app.js` and the About text in `index.html`.
+2. `scripts\build-release.ps1` and check the signature it prints.
+3. Publish the installer and its SHA-256:
+
+   ```powershell
+   $exe = "src-tauri\target\release\bundle\nsis\Melodix_<version>_x64-setup.exe"
+   (Get-FileHash $exe -Algorithm SHA256).Hash
+   gh release create v<version> --latest --title "Melodix v<version>" --notes-file notes.md $exe
+   ```
 
 ## Run in dev
 

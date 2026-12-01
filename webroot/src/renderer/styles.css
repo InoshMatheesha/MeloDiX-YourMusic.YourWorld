@@ -12991,3 +12991,21 @@ body:not(.is-playing)::after { animation-play-state: paused !important; }
 .tvk-vol-group:focus-within .tvk-volume-btn::before,
 .tvk-vol-group.is-adjusting .tvk-volume-btn::before { opacity: 0; }
 body.reduce-motion .tvk-vol-group, body.reduce-motion .tvk-vol-group * { transition-duration: 0.01s !important; }
+
+/* ---- 2.1.0 smoothness pass ---- */
+/* Cover backdrop: the image is pre-blurred in JS (see setCoverBg), so the live
+   full-window 90px blur is no longer redrawn every frame. Hidden layers keep
+   no GPU texture. */
+.cover-bg-layer { will-change: auto; visibility: hidden; transition: opacity 700ms ease, visibility 0s linear 700ms; }
+.cover-bg-layer.on { visibility: visible; transition: opacity 700ms ease, visibility 0s; }
+body .cover-bg-layer.preblurred { filter: none !important; }
+body.cover-bg-on.theme-light .cover-bg-layer.preblurred.on,
+body.cover-bg-on.light .cover-bg-layer.preblurred.on,
+body.cover-bg-on[data-theme="light"] .cover-bg-layer.preblurred.on { filter: saturate(0.85) brightness(1.15) !important; }
+
+/* Long track lists: only the first rows play the entrance animation (hundreds
+   of rows animating at once stalled opening big playlists), and rows further
+   down are not laid out or painted until they scroll near the viewport. */
+.track-row:nth-child(n+25) { animation: none; }
+.track-row:nth-child(n+40) { content-visibility: auto; contain-intrinsic-size: auto 64px; }
+.mix-card:nth-child(n+25), .search-artist-card:nth-child(n+25), .playlist-pick-item:nth-child(n+25) { animation: none; }

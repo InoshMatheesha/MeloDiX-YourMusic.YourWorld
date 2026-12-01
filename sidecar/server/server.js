@@ -295,14 +295,21 @@ const downloadingSet = new Set();
 const prefetchingSet = new Set();
 const downloadInFlight = new Map();
 
-[lyricsCache, searchCache, streamUrlCache, artistCache, scClientCache].forEach(m => {
+// Every cache keyed by song/artist/mix gets a size limit; the ones that had
+// none grew for as long as the app stayed open.
+function capCache(m, max) {
   const origSet = m.set.bind(m);
   m.set = function(k, v) {
     const res = origSet(k, v);
-    boundMap(m, 35);
+    boundMap(m, max);
     return res;
   };
-});
+  return m;
+}
+[
+  [lyricsCache, 35], [searchCache, 35], [streamUrlCache, 35], [artistCache, 35], [scClientCache, 35],
+  [vibeCache, 30], [ytArtistCache, 2000],
+].forEach(([m, max]) => capCache(m, max));
 
 // unref: housekeeping alone must not keep the process alive (tests, CLI).
 setInterval(() => {
@@ -1218,7 +1225,7 @@ async function httpGetJson(url, timeoutMs = 6000) {
   });
 }
 
-const dzArtistIdCache = new Map();
+const dzArtistIdCache = capCache(new Map(), 200);
 
 async function dzArtistId(name) {
   if (!name || typeof name !== 'string') return null;
@@ -1300,7 +1307,7 @@ async function dzRadioTracks(artist) {
   }
 }
 
-const ytMixCache = new Map();
+const ytMixCache = capCache(new Map(), 40);
 
 async function ytMixTracks(seed) {
   if (!seed || seed.platform !== 'youtube') return [];
@@ -1940,7 +1947,7 @@ function executeYtDlp(args, timeoutMs = 15000, opts = {}) {
   });
 }
 
-const thumbHostFails = new Map();
+const thumbHostFails = capCache(new Map(), 100);
 
 // ---------------------------------------------------------------------------
 // Thumbnail proxy cache

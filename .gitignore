@@ -12,3 +12,12 @@ desktop.ini
 
 # Local build logs
 *.log
+
+# Bundled Node runtime: fetched by scripts/fetch-node.ps1, not kept in git (~90 MB)
+/sidecar/runtime/node.exe
+
+# Code-signing secrets: never commit certificates or their passwords
+*.pfx
+*.p12
+*.cer
+/signing/

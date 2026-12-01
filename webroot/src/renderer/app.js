@@ -550,6 +550,56 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  // Cached localStorage reads for code that runs every frame or many times a
+  // second (visualizers, cover canvas, timeupdate). Every write through
+  // setItem/removeItem/clear, and every write from another window ('storage'
+  // event), drops the cached copy, so readers never see a stale value.
+  const lsMemo = new Map();
+  (function hookStorageWrites() {
+    try {
+      const proto = Storage.prototype;
+      const set = proto.setItem, remove = proto.removeItem, clear = proto.clear;
+      proto.setItem = function (k, v) { if (this === window.localStorage) lsMemo.delete(String(k)); return set.call(this, k, v); };
+      proto.removeItem = function (k) { if (this === window.localStorage) lsMemo.delete(String(k)); return remove.call(this, k); };
+      proto.clear = function () { if (this === window.localStorage) lsMemo.clear(); return clear.call(this); };
+    } catch (_) { }
+    window.addEventListener('storage', (e) => { if (e.key == null) lsMemo.clear(); else lsMemo.delete(e.key); });
+  })();
+  function lsGet(key) {
+    if (lsMemo.has(key)) return lsMemo.get(key);
+    let v = null;
+    try { v = localStorage.getItem(key); } catch (_) { }
+    lsMemo.set(key, v);
+    return v;
+  }
+  // Parsed JSON, re-parsed only when the stored text changes. Callers get the
+  // shared object; mutate it only right before writing it back.
+  const lsJsonMemo = new Map();
+  function lsJson(key, fallback) {
+    const raw = lsGet(key);
+    if (raw == null) return fallback;
+    const hit = lsJsonMemo.get(key);
+    if (hit && hit.raw === raw) return hit.val;
+    try {
+      const val = JSON.parse(raw);
+      lsJsonMemo.set(key, { raw, val });
+      return val;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  // Caches that grow with every song/artist seen would otherwise keep growing
+  // for as long as the app stays open; keep the newest `max` entries.
+  function capMapSize(map, max) {
+    const set = map.set.bind(map);
+    map.set = function (k, v) {
+      if (!map.has(k)) { while (map.size >= max) map.delete(map.keys().next().value); }
+      return set(k, v);
+    };
+    return map;
+  }
+
   function safeArray(key) {
     const value = safeJson(key, []);
     return Array.isArray(value) ? value : [];
@@ -1544,6 +1594,48 @@ document.addEventListener('DOMContentLoaded', async () => {
   let coverBgIdx = 0;
   let activeCoverBgUrl = '';
 
+  // The cover backdrop was the full-size cover under a live 90px CSS blur that
+  // spans the whole window, and the GPU redid that blur whenever anything above
+  // it moved (visualizer, progress, the drifting glow): every frame while
+  // playing. Now the cover is shrunk once into a tiny, pre-blurred image that
+  // the browser just scales up, which looks the same and costs nothing per
+  // frame. If the image can't be read (cross-origin), the CSS blur stays.
+  const coverPreblurCache = new Map(); // cover url -> blob: url (small LRU)
+  function preblurCover(img, url) {
+    if (coverPreblurCache.has(url)) {
+      const hit = coverPreblurCache.get(url);
+      coverPreblurCache.delete(url);
+      coverPreblurCache.set(url, hit);
+      return Promise.resolve(hit);
+    }
+    return new Promise((resolve) => {
+      try {
+        const S = 48;
+        const c = document.createElement('canvas');
+        c.width = S;
+        c.height = S;
+        const ctx = c.getContext('2d');
+        ctx.filter = 'blur(2.5px) saturate(1.3)';
+        // Drawn a little oversized so the blurred edges don't fade out.
+        ctx.drawImage(img, -6, -6, S + 12, S + 12);
+        c.toBlob((blob) => {
+          if (!blob) return resolve(null);
+          const blobUrl = URL.createObjectURL(blob);
+          coverPreblurCache.set(url, blobUrl);
+          // Keep a handful; the two layers always show the most recent ones.
+          while (coverPreblurCache.size > 8) {
+            const oldest = coverPreblurCache.keys().next().value;
+            try { URL.revokeObjectURL(coverPreblurCache.get(oldest)); } catch (_) { }
+            coverPreblurCache.delete(oldest);
+          }
+          resolve(blobUrl);
+        }, 'image/png');
+      } catch (_) {
+        resolve(null); // tainted canvas: use the CSS blur
+      }
+    });
+  }
+
   function setCoverBg(url) {
     const enabled = getAdv('cover_bg', true);
     const layers = document.querySelectorAll('#cover-bg .cover-bg-layer');
@@ -1559,14 +1651,17 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const img = new Image();
     img.crossOrigin = 'Anonymous';
-    img.onload = () => {
+    img.onload = async () => {
       if (activeCoverBgUrl !== url) return;
       if (layers.length < 2) return;
+      const small = await preblurCover(img, url);
+      if (activeCoverBgUrl !== url) return;
       const nextIdx = 1 - coverBgIdx;
       const nextLayer = layers[nextIdx];
       const prevLayer = layers[coverBgIdx];
 
-      nextLayer.style.backgroundImage = `url(${JSON.stringify(url)})`;
+      nextLayer.style.backgroundImage = `url(${JSON.stringify(small || url)})`;
+      nextLayer.classList.toggle('preblurred', !!small);
       nextLayer.classList.add('on');
       prevLayer.classList.remove('on');
       coverBgIdx = nextIdx;
@@ -2671,7 +2766,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   animationFrameId = null;
 
   let levelAvgDb = -120;
-  function normalizeEnabled() { return localStorage.getItem('moodex_audio_normalize') === '1'; }
+  function normalizeEnabled() { return lsGet('moodex_audio_normalize') === '1'; }
   function resetLevelWatcher() { levelAvgDb = -120; if (audioEngine && audioEngine.setNormalizeGainDb) audioEngine.setNormalizeGainDb(0); }
   // Loudness-normalisation level watcher.
   //
@@ -2790,10 +2885,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   let cachedTvkHeight = 0;
   let tvkSmoothedHeights = null;
   let barBgSmoothedHeights = null;
+  let barBgSymBuf = null; // reused every frame instead of a new array per frame
   let vizPrev = null;
   function vizSettings() {
-    const smooth = Math.min(0.95, Math.max(0, (parseInt(localStorage.getItem('moodex_viz_smooth') || '55', 10)) / 100));
-    const sens = Math.min(3, Math.max(0, (parseInt(localStorage.getItem('moodex_viz_sens') || '100', 10)) / 100));
+    const smooth = Math.min(0.95, Math.max(0, (parseInt(lsGet('moodex_viz_smooth') || '55', 10)) / 100));
+    const sens = Math.min(3, Math.max(0, (parseInt(lsGet('moodex_viz_sens') || '100', 10)) / 100));
     return { smooth, sens };
   }
 
@@ -3195,7 +3291,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         ccPlayhead.style.left = `${pct}%`;
       }
 
-      if (document.body.classList.contains('perf') && timestamp - lastFrameTime < 33) return;
+      // ~60 fps cap (30 in performance mode). On 120/144 Hz screens drawing on
+      // every refresh doubled the visualizer cost with no visible difference.
+      const frameGap = document.body.classList.contains('perf') ? 33 : 12;
+      if (timestamp >= lastFrameTime && timestamp - lastFrameTime < frameGap) return;
       lastFrameTime = timestamp;
 
       // Visibility checks use offsetParent, which forces a style recalc; reading
@@ -3205,14 +3304,17 @@ document.addEventListener('DOMContentLoaded', async () => {
         renderLoop._vis = {
           viz: !!(miniCanvas && miniCanvas.offsetParent !== null),
           tvk: !!(state.isTvKaraokeOpen && tvkCanvas && tvkCanvas.offsetParent !== null),
-          behind: (document.body.classList.contains('bar-viz-behind') || isVizConnectedMode()) && localStorage.getItem('moodex_bar_wave') !== '0' && !document.body.classList.contains('mini')
+          behind: (document.body.classList.contains('bar-viz-behind') || isVizConnectedMode()) && lsGet('moodex_bar_wave') !== '0' && !document.body.classList.contains('mini'),
+          // A document-wide query per frame added up; 4x a second is plenty to notice a new gap line.
+          gap: document.querySelector('.lyric-line.lyric-gap.active')
         };
       }
       const isVisualizerVisible = renderLoop._vis.viz && !document.hidden;
       const isTvkVisualizerVisible = state.isTvKaraokeOpen && renderLoop._vis.tvk && !document.hidden;
       const isBehindVizVisible = renderLoop._vis.behind && !document.hidden;
       const needBassPulse = !!(state.vfx && state.vfx.bassPulse);
-      const activeGap = document.querySelector('.lyric-line.lyric-gap.active');
+      const cachedGap = renderLoop._vis.gap;
+      const activeGap = cachedGap && cachedGap.isConnected && cachedGap.classList.contains('active') ? cachedGap : null;
 
       if (!document.body.classList.contains('perf') && (isVisualizerVisible || isTvkVisualizerVisible || isBehindVizVisible || needBassPulse || activeGap)) {
         if (!freqData && audioEngine && audioEngine.getAnalyserNode) {
@@ -3419,7 +3521,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
 
                 const symCount = halfCount * 2;
-                const symHeights = new Float32Array(symCount);
+                const symHeights = (barBgSymBuf && barBgSymBuf.length === symCount) ? barBgSymBuf : (barBgSymBuf = new Float32Array(symCount));
                 for (let i = 0; i < halfCount; i++) {
                   const hVal = barBgSmoothedHeights[i];
                   symHeights[halfCount - 1 - i] = hVal;
@@ -3436,7 +3538,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                   if (barBgSmoothedHeights[i] > minHeight + 0.5) anyActive = true;
                 }
                 const symCount = halfCount * 2;
-                const symHeights = new Float32Array(symCount);
+                const symHeights = (barBgSymBuf && barBgSymBuf.length === symCount) ? barBgSymBuf : (barBgSymBuf = new Float32Array(symCount));
                 for (let i = 0; i < halfCount; i++) {
                   const hVal = barBgSmoothedHeights[i];
                   symHeights[halfCount - 1 - i] = hVal;
@@ -4111,9 +4213,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     return getTrackCanonicalId(a) === getTrackCanonicalId(b);
   }
 
+  // Liked-or-not for list rendering. favorites.some(isSameTrack) per row made a
+  // 1,000-song list do a million comparisons; this builds the id set once and
+  // rebuilds it when the list changes (or after a second, to catch edits in place).
+  const favIdCache = { ref: null, len: -1, platform: '', at: 0, set: null };
+  function favoriteIdSet() {
+    const favs = state.favorites || [];
+    const now = performance.now();
+    if (favIdCache.ref !== favs || favIdCache.len !== favs.length || favIdCache.platform !== state.platform || now - favIdCache.at > 1000) {
+      const set = new Set();
+      for (const f of favs) if (f) set.add(getTrackCanonicalId(f));
+      Object.assign(favIdCache, { ref: favs, len: favs.length, platform: state.platform, at: now, set });
+    }
+    return favIdCache.set;
+  }
+  function isFavoriteFast(track) {
+    return !!track && favoriteIdSet().has(getTrackCanonicalId(track));
+  }
+
   // Song only: skip the story intros, skits and talk that music videos wrap around the song.
   const songOnly = { key: '', segments: [], allowed: new Set(), autoSeekAt: 0, toasted: '' };
-  function songOnlyEnabled() { return localStorage.getItem('moodex_song_only') !== 'false'; }
+  function songOnlyEnabled() { return lsGet('moodex_song_only') !== 'false'; }
   function songOnlyVideoId(track) {
     if (!track || track.platform === 'local' || track.platform === 'soundcloud' || track.isDownload) return '';
     const id = String(track.id || '');
@@ -4167,7 +4287,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     return false;
   }
 
-  function getTrackTrims() { return safeJson('moodex_track_trims', {}); }
+  // Read every animation frame: cached and only re-parsed after a write.
+  function getTrackTrims() { return lsJson('moodex_track_trims', {}); }
   function getTrackTrim(track) {
     if (!track) return null;
     const cid = getTrackCanonicalId(track);
@@ -5798,6 +5919,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   new MutationObserver(scheduleI18nApply).observe(document.body, { childList: true, subtree: true });
 
   const lyricsTranslationCache = new Map();
+  capMapSize(lyricsTranslationCache, 40);
 
   async function fetchAndApplyTranslation() {
     if (!state.currentTrack || !state.syncedLyrics || state.syncedLyrics.length === 0) return;
@@ -8215,7 +8337,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
       if (crossfadeFadeInPending) {
         crossfadeFadeInPending = false;
-        const X = parseInt(localStorage.getItem('moodex_crossfade') || '0', 10);
+        const X = parseInt(lsGet('moodex_crossfade') || '0', 10);
         if (X > 0 && audioEngine) audioEngine.fadeIn(X / 2);
       }
       if (typeof m3cStart === 'function') m3cStart();
@@ -8364,7 +8486,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const cur = (el.nativeAudio && Number.isFinite(el.nativeAudio.currentTime)) ? el.nativeAudio.currentTime : 0;
       const dur = getReliableTrackDuration();
 
-      const X = parseInt(localStorage.getItem('moodex_crossfade') || '0', 10);
+      const X = parseInt(lsGet('moodex_crossfade') || '0', 10);
       if (X > 0 && !crossfadeTriggered && !state.isRepeat && dur > Math.max(X * 3, 30) && (!hlsInstance || dur >= (state.currentTrack?.duration || 0) * 0.9) && cur >= dur - X && (!audioEngine || !audioEngine.isLiveStream(el.nativeAudio))) {
         crossfadeTriggered = true;
         crossfadeFadeInPending = true;
@@ -8761,6 +8883,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const albumResolved = new Map();
+  capMapSize(albumResolved, 300);
 
   function normalizeMatchText(str) {
     if (!str) return '';
@@ -9110,8 +9233,9 @@ document.addEventListener('DOMContentLoaded', async () => {
             });
             if (localStorage.getItem('moodex_like_album_tracks') === 'true' && album._tracks && Array.isArray(album._tracks)) {
               let favAdded = false;
+              const favSeen = new Set(favoriteIdSet());
               album._tracks.forEach(tr => {
-                if (tr && !state.favorites.some(f => isSameTrack(f, tr))) {
+                if (tr && !favSeen.has(getTrackCanonicalId(tr)) && favSeen.add(getTrackCanonicalId(tr))) {
                   state.favorites.unshift(typeof stampAddedAt === 'function' ? stampAddedAt(tr) : tr);
                   favAdded = true;
                 }
@@ -10479,8 +10603,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!state.selectedTracks || state.selectedTracks.size === 0) return;
       const selected = Array.from(state.selectedTracks.values());
       let added = 0;
+      const favSeen = new Set(favoriteIdSet());
       selected.forEach(track => {
-        if (!state.favorites.some(f => isSameTrack(f, track))) {
+        if (!favSeen.has(getTrackCanonicalId(track)) && favSeen.add(getTrackCanonicalId(track))) {
           state.favorites.unshift(stampAddedAt(track));
           added++;
         }
@@ -10591,7 +10716,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       }
     }
 
-    const isFav = state.favorites.some(f => isSameTrack(f, track));
+    const isFav = isFavoriteFast(track);
     const rowThumb = getTrackThumbUrl(track);
     const isAlbum = context === 'album';
     const index = (isAlbum && track.no) ? (Number(track.no) - 1) : idx;
@@ -11003,6 +11128,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const artistBioCache = new Map();
+  capMapSize(artistBioCache, 80);
 
   function formatCount(num) {
     if (!num || isNaN(num) || num <= 0) return '';
@@ -17204,8 +17330,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function m3cEnabled() {
-    const barOn = localStorage.getItem('moodex_m3_cover') !== '0';
-    const heroOn = localStorage.getItem('moodex_m3_hero_covers') === '1';
+    const barOn = lsGet('moodex_m3_cover') !== '0';
+    const heroOn = lsGet('moodex_m3_hero_covers') === '1';
     return (barOn || heroOn) && !document.body.classList.contains('perf');
   }
   function m3cInit() {
@@ -17372,13 +17498,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     m3c.raf = 0;
     if (!m3cEnabled() || document.hidden) return;
 
-    // Frame budget: full display rate while playing, morphing or hovering (30 fps
-    // looked choppy on high-refresh screens); ~30 fps only while paused and still.
+    // Frame budget: full display rate while morphing or hovering; ~60 fps while
+    // playing (120/144 Hz screens drew 2x as often for no visible gain); ~15 fps
+    // while paused and still, when the cover only turns very slowly.
     const MS = window.MoodexShapes;
     const morphing = !!(MS && m3c.start && now - m3c.start < (MS.MORPH_MS || 0) + 60);
     const hoverMoving = Math.abs((m3c.isHovered ? 1 : 0) - m3c.hoverProgress) > 0.002;
-    const minGap = (morphing || hoverMoving || state.isPlaying) ? 0 : 33;
-    if (minGap && m3c.lastDraw && now - m3c.lastDraw < minGap) {
+    const minGap = (morphing || hoverMoving) ? 0 : (state.isPlaying ? 12 : 66);
+    if (minGap && m3c.lastDraw && now >= m3c.lastDraw && now - m3c.lastDraw < minGap) {
       m3c.raf = requestAnimationFrame(m3cLoop);
       return;
     }
@@ -17738,7 +17865,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   updateTvkVisualizerOpacity(parseInt(localStorage.getItem('moodex_tvk_visualizer_opacity') || '85', 10));
 
   const btnPerfMode = document.getElementById('btn-perf-mode');
+  // First run on a low-end PC (2 cores, under 4 GB, or a 4-core/4 GB budget
+  // laptop): start in Performance mode so the app is smooth out of the box.
+  // Only when the user has never chosen; the Settings switch still wins.
+  let autoPerfMode = false;
+  if (localStorage.getItem('moodex_perf_mode') === null) {
+    const cores = navigator.hardwareConcurrency || 8;
+    const mem = navigator.deviceMemory || 8;
+    if (cores <= 2 || mem < 4 || (cores <= 4 && mem <= 4)) {
+      localStorage.setItem('moodex_perf_mode', '1');
+      autoPerfMode = true;
+    }
+  }
   const initialPerfMode = localStorage.getItem('moodex_perf_mode') === '1';
+  if (autoPerfMode) setTimeout(() => showToast('Performance mode is on for this PC. You can turn it off in Settings.', 'info', 5000), 4000);
   applyPerfMode(initialPerfMode);
   document.body.classList.toggle('perf', initialPerfMode);
   document.documentElement.classList.remove('force-reduced-motion');
@@ -19567,7 +19707,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   (function initUpdateUI() {
     const api = window.electronAPI;
     const $ = (id) => document.getElementById(id);
-    let currentAppVersion = '2.0.9';
+    let currentAppVersion = '2.1.0';
     if (api && api.getAppVersion) {
       api.getAppVersion().then((v) => {
         if (v) {
@@ -21289,8 +21429,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         globalCompleted += likesToImport.length;
         totalFoundCount += foundLikes.length;
         let addedFav = false;
+        const favSeen = new Set(favoriteIdSet());
         for (const track of foundLikes) {
-          if (!state.favorites.some(f => isSameTrack(f, track))) {
+          if (!favSeen.has(getTrackCanonicalId(track)) && favSeen.add(getTrackCanonicalId(track))) {
             state.favorites.push(stampAddedAt(track));
             addedFav = true;
           }
@@ -21848,8 +21989,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (likesToImport.length > 0) {
           const foundLikes = await matchSpotifyTracks(likesToImport, 'Liked Songs');
           let addedFav = false;
+          const favSeen = new Set(favoriteIdSet());
           for (const track of foundLikes) {
-            if (!state.favorites.some(f => isSameTrack(f, track))) {
+            if (!favSeen.has(getTrackCanonicalId(track)) && favSeen.add(getTrackCanonicalId(track))) {
               state.favorites.push(stampAddedAt(track));
               addedFav = true;
             }
@@ -22389,8 +22531,9 @@ document.addEventListener('DOMContentLoaded', async () => {
 
       if (likes.length > 0) {
         let addedFav = false;
+        const favSeen = new Set(favoriteIdSet());
         for (const track of likes) {
-          if (!state.favorites.some(f => isSameTrack(f, track))) {
+          if (!favSeen.has(getTrackCanonicalId(track)) && favSeen.add(getTrackCanonicalId(track))) {
             state.favorites.push(stampAddedAt(track));
             addedFav = true;
           }
@@ -22494,7 +22637,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (typeof showToast === 'function') showToast('No playlists to export', 'error');
       return;
     }
-    let appVer = '2.0.9';
+    let appVer = '2.1.0';
     try {
       if (window.electronAPI && window.electronAPI.getAppVersion) {
         const v = await window.electronAPI.getAppVersion();
@@ -22868,6 +23011,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let trimDraft = { start: 0, end: 180, dur: 180 };
   const waveformPeakCache = new Map();
+  capMapSize(waveformPeakCache, 120);
 
   function formatPreciseTime(sec) {
     if (!Number.isFinite(sec) || sec < 0) sec = 0;
@@ -24403,6 +24547,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   const dominantColorsCache = new Map();
+  capMapSize(dominantColorsCache, 300);
 
   function getCoverDominantColors(url) {
     if (!url) return Promise.resolve(['rgb(80, 80, 120)', 'rgb(120, 80, 100)']);

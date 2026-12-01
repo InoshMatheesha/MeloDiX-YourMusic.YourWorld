@@ -626,6 +626,10 @@ fn spawn_sidecar(
         launch_log(&format!("[melodix] ERROR: server.js not found at {:?}", server));
     }
     let mut cmd = std::process::Command::new(&node);
+    // The backend mostly waits on the network, so trade a little JS speed for a
+    // smaller heap; --expose-gc lets its 5-minute housekeeping actually collect.
+    cmd.arg("--optimize-for-size");
+    cmd.arg("--expose-gc");
     cmd.arg(&server);
     cmd.env("MOODEX_TOKEN", token);
     cmd.env("MOODEX_SIDECAR", "1");
@@ -930,7 +934,9 @@ fn dir_size(path: &Path) -> u64 {
     total
 }
 
-#[tauri::command]
+// `async`: plain commands run on the main thread, and walking or deleting a
+// large cache folder there froze the window until it finished.
+#[tauri::command(async)]
 fn get_cache_size() -> u64 {
     let base = data_dir();
     let mut total = 0u64;
@@ -940,7 +946,7 @@ fn get_cache_size() -> u64 {
     total
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clear_cache() -> bool {
     let base = data_dir();
     for sub in ["tracks", "thumbnails"] {
@@ -953,21 +959,53 @@ fn clear_cache() -> bool {
     true
 }
 
+// Highest save sequence written so far. Saves run on worker threads, so an
+// older one can finish after a newer one; it is dropped instead of winning.
+static STORAGE_SEQ: Mutex<u64> = Mutex::new(0);
+
+/// Writes the settings store (already JSON text) atomically. `seq` 0 always writes.
+fn write_storage_text(json: &str, seq: u64) -> bool {
+    if !json.trim_start().starts_with('{') {
+        return false;
+    }
+    // Held for the whole write: one writer at a time, so the .tmp file is never shared.
+    let mut last = STORAGE_SEQ.lock().unwrap_or_else(|e| e.into_inner());
+    if seq != 0 && seq < *last {
+        return true;
+    }
+    let _ = std::fs::create_dir_all(data_dir());
+    let path = storage_path();
+    let tmp = path.with_extension("json.tmp");
+    let ok = std::fs::write(&tmp, json).is_ok() && std::fs::rename(&tmp, &path).is_ok();
+    if ok && seq > *last {
+        *last = seq;
+    }
+    ok
+}
+
+/// The renderer's settings store. It used to arrive as a parsed object on the
+/// main thread for every single localStorage write, then got pretty-printed and
+/// written to disk there, stalling the window. Now the page batches writes and
+/// sends the JSON text, and the disk write happens on a worker thread.
 #[tauri::command]
-fn storage_save(data: serde_json::Value) -> bool {
+async fn storage_save_text(json: String, seq: u64) -> bool {
+    tauri::async_runtime::spawn_blocking(move || write_storage_text(&json, seq))
+        .await
+        .unwrap_or(false)
+}
+
+/// Older form (parsed object), kept for compatibility; also off the main thread.
+#[tauri::command]
+async fn storage_save(data: serde_json::Value) -> bool {
     if !data.is_object() {
         return false;
     }
-    let dir = data_dir();
-    let _ = std::fs::create_dir_all(&dir);
-    let path = storage_path();
-    let tmp = path.with_extension("json.tmp");
-    if let Ok(s) = serde_json::to_string_pretty(&data) {
-        if std::fs::write(&tmp, s).is_ok() && std::fs::rename(&tmp, &path).is_ok() {
-            return true;
-        }
-    }
-    false
+    tauri::async_runtime::spawn_blocking(move || match serde_json::to_string(&data) {
+        Ok(s) => write_storage_text(&s, 0),
+        Err(_) => false,
+    })
+    .await
+    .unwrap_or(false)
 }
 
 #[tauri::command]
@@ -1046,8 +1084,8 @@ async fn pick_account_save_path() -> String {
 
 /// Like storage_save, but awaited by the account import before it restarts.
 #[tauri::command]
-fn storage_replace(data: serde_json::Value) -> bool {
-    storage_save(data)
+async fn storage_replace(data: serde_json::Value) -> bool {
+    storage_save(data).await
 }
 
 #[tauri::command]
@@ -1183,7 +1221,7 @@ fn background_check_for_updates(app: &tauri::AppHandle) {
             return;
         }
         let dest = std::env::temp_dir().join(format!("melodix-update-{}", asset_name));
-        match download_with_progress(app, &asset_url, &dest) {
+        match download_verified(app, &asset_url, &dest) {
             Ok(()) => {
                 *state.installer_path.lock().unwrap() = Some(dest);
                 let _ = app.emit("update-ready", info);
@@ -1194,6 +1232,59 @@ fn background_check_for_updates(app: &tauri::AppHandle) {
             }
         }
     }
+}
+
+/// The signer of a file as (status, thumbprint), via Windows' Authenticode
+/// check. None when the file is unsigned or cannot be read.
+fn authenticode_signer(path: &Path) -> Option<(String, String)> {
+    let p = path.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$s = Get-AuthenticodeSignature -LiteralPath '{p}'; \
+         if ($s.SignerCertificate) {{ '{{0}}|{{1}}' -f $s.Status, $s.SignerCertificate.Thumbprint }}"
+    );
+    let mut cmd = std::process::Command::new("powershell.exe");
+    cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = cmd.output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let (status, thumb) = text.split_once('|')?;
+    if thumb.trim().is_empty() {
+        return None;
+    }
+    Some((status.trim().to_string(), thumb.trim().to_string()))
+}
+
+/// An update is installed silently, so it must come from the same publisher:
+/// signed with the same certificate as this Melodix, or with a certificate
+/// Windows fully trusts (lets a later switch to a CA-issued certificate still
+/// update). Unsigned development builds skip the check.
+fn verify_update_signature(installer: &Path) -> Result<(), String> {
+    let Ok(exe) = std::env::current_exe().map(strip_verbatim) else {
+        return Ok(());
+    };
+    let Some((_, mine)) = authenticode_signer(&exe) else {
+        return Ok(());
+    };
+    match authenticode_signer(installer) {
+        None => Err("the downloaded update is not signed".into()),
+        Some((_, thumb)) if thumb.eq_ignore_ascii_case(&mine) => Ok(()),
+        Some((status, _)) if status == "Valid" => Ok(()),
+        Some(_) => Err("the downloaded update is signed by a different publisher".into()),
+    }
+}
+
+/// Download, then check the signature; a rejected file is deleted.
+fn download_verified(app: &tauri::AppHandle, url: &str, dest: &Path) -> Result<(), String> {
+    download_with_progress(app, url, dest)?;
+    verify_update_signature(dest).map_err(|e| {
+        let _ = std::fs::remove_file(dest);
+        launch_log(&format!("[melodix] update rejected: {e}"));
+        e
+    })
 }
 
 fn download_with_progress(app: &tauri::AppHandle, url: &str, dest: &Path) -> Result<(), String> {
@@ -1249,7 +1340,7 @@ async fn update_action(app: tauri::AppHandle, state: tauri::State<'_, AppState>,
     let dest = std::env::temp_dir().join(format!("melodix-update-{}", asset_name));
     let app2 = app.clone();
     let dest2 = dest.clone();
-    let result = tauri::async_runtime::spawn_blocking(move || download_with_progress(&app2, &asset_url, &dest2))
+    let result = tauri::async_runtime::spawn_blocking(move || download_verified(&app2, &asset_url, &dest2))
         .await
         .map_err(|e| e.to_string())
         .and_then(|r| r);
@@ -1371,6 +1462,7 @@ pub fn run() {
             get_cache_size,
             clear_cache,
             storage_save,
+            storage_save_text,
             get_diagnostics,
             pick_files,
             pick_folder,

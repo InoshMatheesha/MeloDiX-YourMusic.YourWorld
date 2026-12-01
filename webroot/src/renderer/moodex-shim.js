@@ -36,6 +36,47 @@
 
   var zoom = 1.0;
 
+  // Settings store saves. Every localStorage write used to send the whole store
+  // to Rust at once, so dragging a slider meant dozens of full saves a second.
+  // Writes are now batched (at most ~300 ms late, never held more than 2 s),
+  // sent as JSON text, and flushed right away before close/restart/update and
+  // when the window is hidden or loses focus. `seq` lets Rust drop a save that
+  // arrives after a newer one; it keeps growing across page reloads.
+  var storeSeq = Date.now() * 1000;
+  var storePending = null;
+  var storeTimer = null;
+  var storeFirstAt = 0;
+  function storeFlush() {
+    if (storeTimer) { clearTimeout(storeTimer); storeTimer = null; }
+    var data = storePending;
+    storePending = null;
+    storeFirstAt = 0;
+    if (!data) return Promise.resolve(true);
+    var text;
+    try { text = JSON.stringify(data); } catch (e) { return Promise.resolve(false); }
+    storeSeq += 1;
+    return invoke('storage_save_text', { json: text, seq: storeSeq }).catch(function () { return false; });
+  }
+  function storeSchedule(data) {
+    storePending = data;
+    var now = Date.now();
+    if (!storeFirstAt) storeFirstAt = now;
+    if (storeTimer) clearTimeout(storeTimer);
+    storeTimer = setTimeout(storeFlush, Math.max(0, Math.min(300, storeFirstAt + 2000 - now)));
+  }
+  function storeCancelPending() {
+    if (storeTimer) { clearTimeout(storeTimer); storeTimer = null; }
+    storePending = null;
+    storeFirstAt = 0;
+  }
+  // Run `fn` once any pending save has reached Rust.
+  function afterStoreFlush(fn) {
+    storeFlush().then(fn, fn);
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) storeFlush(); });
+  window.addEventListener('blur', function () { storeFlush(); });
+  window.addEventListener('pagehide', function () { storeFlush(); });
+
   // POST to a sidecar account route on the live port, with the session token.
   function accountCall(route, body) {
     return invoke('get_server_port').catch(function () { return PORT; }).then(function (port) {
@@ -56,8 +97,8 @@
     // --- window controls ---
     minimizeWindow: function () { invoke('minimize_window'); },
     maximizeWindow: function () { invoke('toggle_maximize'); },
-    closeWindow: function () { invoke('close_window'); },
-    restartApp: function () { invoke('restart_app'); },
+    closeWindow: function () { afterStoreFlush(function () { invoke('close_window'); }); },
+    restartApp: function () { afterStoreFlush(function () { invoke('restart_app'); }); },
 
     // --- app info ---
     getAppVersion: function () { return invoke('get_app_version').catch(function () { return BOOT.version || ''; }); },
@@ -102,8 +143,8 @@
 
     // --- persistent storage (sync bootstrap, async save) ---
     storageInitSync: function () { return BOOT.storage || null; },
-    storageSaveBatch: function (data) { try { invoke('storage_save', { data: data }); } catch (e) {} },
-    storageSaveSync: function (data) { try { invoke('storage_save', { data: data }); } catch (e) {} return true; },
+    storageSaveBatch: function (data) { storeSchedule(data); },
+    storageSaveSync: function (data) { storePending = data; storeFlush(); return true; },
 
     // --- window visibility event ---
     onWindowVisibility: function (cb) { listen('window-visibility', cb); },
@@ -123,14 +164,21 @@
       }).catch(function (e) { return { success: false, error: String(e && e.message || e) }; });
     },
     // Awaitable full write of the settings store (used before restarting).
-    storageReplace: function (data) { return invoke('storage_replace', { data: data }).catch(resolveTo(false)); },
+    storageReplace: function (data) {
+      // Supersedes anything still batched, and outranks saves already in flight.
+      storeCancelPending();
+      var text;
+      try { text = JSON.stringify(data || {}); } catch (e) { return Promise.resolve(false); }
+      storeSeq += 1;
+      return invoke('storage_save_text', { json: text, seq: storeSeq }).catch(resolveTo(false));
+    },
     savePlaylistsJson: resolveTo({ ok: true }),
     showPlaylistContextMenu: resolveTo(null),
 
     // --- updater: checks GitHub releases, downloads the installer, relaunches ---
     checkForUpdates: function () { return invoke('check_for_updates').then(resolveTo({ ok: true })).catch(resolveTo({ ok: false })); },
     updateAction: function (action) { invoke('update_action', { action: String(action || 'now') }).catch(noop); },
-    installUpdateNow: function () { invoke('install_update_now').catch(noop); },
+    installUpdateNow: function () { afterStoreFlush(function () { invoke('install_update_now').catch(noop); }); },
     onUpdateAvailable: function (cb) { listen('update-available', cb); },
     onUpdateDownloaded: noop,
     onUpdateProgress: function (cb) { listen('update-progress', cb); },
@@ -213,7 +261,11 @@
       if (r && (r.scrollTop || r.scrollLeft)) { r.scrollTop = 0; r.scrollLeft = 0; }
     }
   }
-  window.addEventListener('scroll', unscroll, true);
+  // Capture-phase scroll sees every panel's scroll; only the page itself matters.
+  window.addEventListener('scroll', function (e) {
+    var t = e.target;
+    if (t === document || t === document.documentElement || t === document.body) unscroll();
+  }, { capture: true, passive: true });
   window.addEventListener('resize', unscroll);
 
   // Enable native window dragging on the custom title bar (frameless window).
