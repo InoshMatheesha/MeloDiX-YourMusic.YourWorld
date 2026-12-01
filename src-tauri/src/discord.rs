@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 /// Discord application whose name shows as "Listening to ...".
-const CLIENT_ID: &str = "1520100510877749358";
+const CLIENT_ID: &str = "1577256302546124904";
 const RETRY: Duration = Duration::from_secs(15);
 const RELEASES_URL: &str = "https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest";
 

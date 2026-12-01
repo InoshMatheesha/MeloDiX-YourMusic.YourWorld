@@ -57,7 +57,7 @@ the OpenJS Foundation signature check out.
 
 Outputs:
 - `src-tauri/target/release/melodix.exe` — the app binary
-- `src-tauri/target/release/bundle/nsis/Melodix_2.1.3_x64-setup.exe` — installer
+- `src-tauri/target/release/bundle/nsis/Melodix_2.1.4_x64-setup.exe` — installer
 
 ## Code signing
 
