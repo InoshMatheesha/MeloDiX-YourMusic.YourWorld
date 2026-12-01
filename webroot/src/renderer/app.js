@@ -15007,8 +15007,8 @@ document.addEventListener('DOMContentLoaded', async () => {
           const tr = q[i];
           const row = document.createElement('div');
           row.className = 'mq-row';
-          row.draggable = true;
           row.dataset.idx = String(i);
+          row.dataset.trackIndex = String(i); // real queue position, read by the sorter
           row.style.setProperty('--mq-delay', `${Math.min(i - start, 12) * 22}ms`);
           row.innerHTML = `
             <span class="mq-grip" aria-hidden="true">${ICON_GRIP}</span>
@@ -15161,48 +15161,29 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (tr) playTrack(tr, idx);
     });
 
-    // Drag to reorder the upcoming songs.
-    let dragFrom = -1;
-    elList.addEventListener('dragstart', (e) => {
-      const row = e.target.closest('.mq-row');
-      if (!row) return;
-      dragFrom = parseInt(row.dataset.idx, 10);
-      row.classList.add('mq-dragging');
-      try { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(dragFrom)); } catch (_) { }
-    });
-    elList.addEventListener('dragover', (e) => {
-      if (dragFrom < 0) return;
-      e.preventDefault();
-      const row = e.target.closest('.mq-row');
-      elList.querySelectorAll('.mq-drop-above, .mq-drop-below').forEach(r => r.classList.remove('mq-drop-above', 'mq-drop-below'));
-      if (!row || row.classList.contains('mq-dragging')) return;
-      const r = row.getBoundingClientRect();
-      row.classList.add(e.clientY < r.top + r.height / 2 ? 'mq-drop-above' : 'mq-drop-below');
-    });
-    const endDrag = () => {
-      dragFrom = -1;
-      elList.querySelectorAll('.mq-dragging, .mq-drop-above, .mq-drop-below').forEach(r => r.classList.remove('mq-dragging', 'mq-drop-above', 'mq-drop-below'));
-    };
-    elList.addEventListener('dragend', endDrag);
-    elList.addEventListener('drop', (e) => {
-      e.preventDefault();
-      const row = e.target.closest('.mq-row');
-      const from = dragFrom;
-      const below = row && row.classList.contains('mq-drop-below');
-      endDrag();
-      if (!row || from < 0) return;
-      let to = parseInt(row.dataset.idx, 10) + (below ? 1 : 0);
-      if (from < to) to--;
-      const q = state.queue;
-      if (Number.isNaN(to) || from === to || from >= q.length || to < 0 || to >= q.length) return;
-      const [moved] = q.splice(from, 1);
-      q.splice(to, 0, moved);
-      if (state.queueIndex === from) state.queueIndex = to;
-      else if (from < state.queueIndex && to >= state.queueIndex) state.queueIndex--;
-      else if (from > state.queueIndex && to <= state.queueIndex) state.queueIndex++;
-      renderQueueView();
-      render();
-    });
+    // Drag to reorder the upcoming songs. HTML5 drag-and-drop never fired here:
+    // in the Tauri window on Windows those events are taken by the native
+    // file-drop handler. Pointer-based sorting (the main queue page uses the
+    // same) works with mouse, touch and pen, with the lift-and-slide animation
+    // and auto-scroll at the list edges.
+    const sortFn = (typeof enableTrackSort === 'function') ? enableTrackSort : window.enableTrackSort;
+    if (typeof sortFn === 'function') {
+      sortFn({
+        container: elList,
+        itemSelector: '.mq-row',
+        onReorder: (from, to) => {
+          const q = state.queue;
+          if (from === to || from < 0 || to < 0 || from >= q.length || to >= q.length) { render(); return; }
+          const [moved] = q.splice(from, 1);
+          q.splice(to, 0, moved);
+          if (state.queueIndex === from) state.queueIndex = to;
+          else if (from < state.queueIndex && to >= state.queueIndex) state.queueIndex--;
+          else if (from > state.queueIndex && to <= state.queueIndex) state.queueIndex++;
+          renderQueueView();
+          render();
+        }
+      });
+    }
 
     // Small count on the playbar button, so the queue is discoverable.
     setInterval(() => {
@@ -17785,11 +17766,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (btnVizConnected) btnVizConnected.classList.toggle('active', isConn);
     if (btnTvkVizConnected) btnTvkVizConnected.classList.toggle('active', isConn);
     document.body.classList.toggle('viz-connected', isConn);
+    document.body.dataset.vizStyle = currentVizStyle; // CSS: only the liquid wave joins the bar
     const bottomViz = document.getElementById('bottom-visualizer') || document.getElementById('playbar-bg-visualizer');
     if (bottomViz && isConn) {
       bottomViz.style.display = 'block';
     }
   }
+  document.body.dataset.vizStyle = currentVizStyle;
   function toggleVizConnected() {
     const isConn = isVizConnectedMode();
     const next = !isConn;
@@ -19798,7 +19781,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   (function initUpdateUI() {
     const api = window.electronAPI;
     const $ = (id) => document.getElementById(id);
-    let currentAppVersion = '2.1.2';
+    let currentAppVersion = '2.1.3';
     if (api && api.getAppVersion) {
       api.getAppVersion().then((v) => {
         if (v) {
@@ -22786,7 +22769,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (typeof showToast === 'function') showToast('No playlists to export', 'error');
       return;
     }
-    let appVer = '2.1.2';
+    let appVer = '2.1.3';
     try {
       if (window.electronAPI && window.electronAPI.getAppVersion) {
         const v = await window.electronAPI.getAppVersion();

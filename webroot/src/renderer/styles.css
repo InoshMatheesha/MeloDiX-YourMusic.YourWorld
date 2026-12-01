@@ -13137,3 +13137,25 @@ body.reduce-motion .upd-island, body.reduce-motion .upd-island * { transition-du
 
 /* Mini queue: no entrance animation when the list is re-rendered (drop, remove) */
 .mq-list.mq-no-anim .mq-row { animation: none !important; }
+
+/* Playbar visualizer: it sat 4px *inside* the bar, so the bars looked stacked
+   on top of it and ran into the play button. Now it floats 6px above the bar
+   and each bar's foot fades out softly. The liquid wave is designed to flow
+   into the bar, so it stays attached. */
+body:not([data-viz-style="liquid"]) #bottom-visualizer,
+body:not([data-viz-style="liquid"]) .playbar-bg-visualizer {
+  bottom: calc(100% + 6px);
+  -webkit-mask-image: linear-gradient(to top, transparent 0, #000 6px);
+  mask-image: linear-gradient(to top, transparent 0, #000 6px);
+}
+
+/* Mini queue drag-to-reorder (pointer-based): the held song lifts as a card */
+.mq-row { position: relative; touch-action: pan-y; }
+.mq-row .mq-grip { cursor: grab; }
+.mq-row.is-dragging {
+  background: var(--md-sys-color-surface-container-highest, #2b2d33) !important;
+  border-radius: 14px;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45), 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 35%, transparent) !important;
+}
+.mq-row.is-dragging .mq-grip { cursor: grabbing; color: var(--md-sys-color-primary); }
+.no-enter-anim .mq-row { animation: none !important; }

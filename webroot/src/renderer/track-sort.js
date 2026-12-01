@@ -40,6 +40,8 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
   let container = null;
   let onReorder = null;
   let isFilterActive = null;
+  // Rows to drag: track lists use .track-row; the mini queue passes .mq-row.
+  let itemSelector = '.track-row';
 
   if (containerOrOpts && containerOrOpts.nodeType) {
     container = containerOrOpts;
@@ -48,6 +50,7 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
     container = containerOrOpts.container;
     onReorder = onReorderCb || containerOrOpts.onReorder || containerOrOpts.setOrder;
     isFilterActive = containerOrOpts.isFilterActive;
+    if (containerOrOpts.itemSelector) itemSelector = containerOrOpts.itemSelector;
   }
   if (!container) return;
 
@@ -207,7 +210,7 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
       }
     } catch (_) {}
 
-    items = Array.from(container.querySelectorAll('.track-row'));
+    items = Array.from(container.querySelectorAll(itemSelector));
     fromIdx = items.indexOf(draggedItem);
     toIdx = fromIdx;
     draggedHeight = draggedItem.offsetHeight;
@@ -241,7 +244,7 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
     if (e.button !== 0) return;
     if (isFilterActive && isFilterActive()) return;
 
-    const item = e.target.closest('.track-row');
+    const item = e.target.closest(itemSelector);
     if (!item || item.parentElement !== container) return;
 
     if (e.target.closest('button, input, select, textarea, a, .btn-icon-pill, .track-fav, .track-download-btn, .btn-rename-p, .btn-delete-p')) return;
@@ -339,7 +342,7 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
         container._isDraggingReorder = false;
 
         if (fromIdx !== -1 && toIdx !== -1 && fromIdx !== toIdx) {
-          const currentChildren = Array.from(container.querySelectorAll('.track-row'));
+          const currentChildren = Array.from(container.querySelectorAll(itemSelector));
           if (toIdx > fromIdx) {
             const targetEl = currentChildren[toIdx];
             if (targetEl) {
@@ -352,7 +355,7 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
             }
           }
 
-          container.querySelectorAll('.track-row').forEach((r, i) => {
+          container.querySelectorAll(itemSelector).forEach((r, i) => {
             r.dataset.trackIndex = String(baseIndex + i);
             const num = r.querySelector('.track-row-index');
             if (num) num.textContent = String(baseIndex + i + 1);
