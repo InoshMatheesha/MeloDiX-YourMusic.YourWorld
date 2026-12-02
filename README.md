@@ -140,10 +140,11 @@ and audio suite - laid out for a phone, with iOS-style glass and motion that run
 the GPU.
 
 - **Full-screen player** - tap the mini player or swipe it up; swipe down to close. Synced lyrics, the queue, Like, Download and Audio effects are one tap away.
-- **Mini player** - a ring around the cover shows how far the song has played, with the time beside it.
+- **Mini player** - a ring around the cover shows how far the song has played (with a shaped cover, its own wavy ring), with the time beside it.
 - **Volume** - a small gauge shows your phone's media volume and follows the volume buttons; tap it for Android's volume panel.
 - **Lock screen & notification** - cover art, play/pause, skip and a seek bar that stays in step.
 - **Dynamic Island** - a small island at the top shows what's playing and reacts to play, pause and changes.
+- **Settings like your phone's** - a list of sections with coloured icons, each opening as its own page; Back returns to the list, and search finds any option.
 - **Your tab bar** - Home, Playlists, Queue, Wrapped and More to start with; pick up to four tabs between Home and More in **Settings → Theme → Tab bar**. Everything else is in **More**.
 - **Sliders made for a finger** - swipe past them to scroll, drag sideways to change them; a bubble shows the value as you go.
 - **Your styles in Now Playing** - the progress bar, visualizer and cover shape you pick in **Settings → Tracks** show in the full-screen player.
