@@ -983,6 +983,7 @@
         if (results && !results.classList.contains('hidden') && clear) { clear.click(); return true; }
         return false;
       }
+      if (settingsBack()) return true;
       if (view && $('nav-discover')) { $('nav-discover').click(); return true; }
     } catch (e) {
       console.error('[melodix] back', e);
@@ -1254,6 +1255,179 @@
     }
   }
 
+  // ---- Settings: a list of sections, each its own page ---------------------------
+  // On a phone Settings opens on a list, like the phone's own Settings app:
+  // the app card, then the sections in groups, each with its icon, its name
+  // and what it holds. A section opens as its own page with a back link
+  // (and Back); searching shows the results under the search box. The
+  // section buttons are the desktop's own, moved into the groups, so
+  // app.js still opens the sections.
+  var SP_GROUPS = [
+    { label: 'Look and feel', cats: ['interface', 'theme', 'banners'] },
+    { label: 'Listening', cats: ['tracks', 'integrations'] },
+    { label: 'Your data', cats: ['storage', 'advanced', 'about'] }
+  ];
+  var SP_INFO = {
+    interface: 'Language, text size and layout',
+    theme: 'Colours, dark mode and the tab bar',
+    banners: 'Artwork and banners behind the music',
+    tracks: 'Playback, sound and player styles',
+    integrations: 'Last.fm and playlist imports',
+    storage: 'Downloads, cache and music folders',
+    advanced: 'Fine-tuning for power users',
+    about: 'Version, updates and credits'
+  };
+  var CHEVRON = '<svg class="mx-sp-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  var settingsView = null, spMode = '';
+  function setSettingsPage(mode) {
+    if (!settingsView) return;
+    var was = spMode;
+    spMode = mode;
+    settingsView.classList.toggle('mx-sp-list', mode === 'list');
+    settingsView.classList.toggle('mx-sp-search', mode === 'search');
+    settingsView.classList.toggle('mx-sp-page', mode === 'page');
+    if (was && was !== mode && mode !== 'search') {
+      var sc = document.querySelector('.main-content');
+      if (sc) sc.scrollTop = 0;
+      settingsView.classList.remove('mx-sp-in-r', 'mx-sp-in-l');
+      void settingsView.offsetWidth;
+      settingsView.classList.add(mode === 'page' ? 'mx-sp-in-r' : 'mx-sp-in-l');
+    }
+    if (mode === 'page') requestAnimationFrame(openAdvanced);
+    if (mode !== 'list') requestAnimationFrame(markRows);
+  }
+  // Advanced is a folded panel on the desktop; as its own page it is open
+  // (mobile.css hides its fold header).
+  function openAdvanced() {
+    var wrap = $('adv-collapsible-wrapper'), head = $('btn-toggle-adv-section');
+    if (wrap && head && !wrap.classList.contains('is-open') &&
+        document.querySelector('#settings-nav .settings-nav-btn.active[data-cat="advanced"]')) head.click();
+  }
+  // A group's rows make cards: a hairline above each row but the first, the
+  // corners rounded on the first and last. The big pickers (style grids,
+  // visualizer tuning, palettes) get a card of their own, so a long section
+  // reads as several cards. Marked here: hidden settings and search leave
+  // gaps CSS can't see.
+  var SOLO_ROW = '.progress-style-item, .viz-tune, .theme-palette-setting';
+  function setFlag(el, cls, on) { if (el.classList.contains(cls) !== on) el.classList.toggle(cls, on); }
+  function markRows() {
+    Array.prototype.forEach.call(document.querySelectorAll('#view-settings .settings-pane :is(.m3-group, .settings-group)'), function (g) {
+      var rows = [], c;
+      for (c = g.firstElementChild; c; c = c.nextElementSibling) {
+        if (c.classList.contains('settings-group-title')) continue;
+        if (c.getClientRects().length) rows.push(c);
+        else { setFlag(c, 'mx-row-first', false); setFlag(c, 'mx-row-last', false); setFlag(c, 'mx-row-gap', false); }
+      }
+      var solo = rows.map(function (r) { return r.matches(SOLO_ROW); });
+      rows.forEach(function (r, i) {
+        var first = i === 0 || solo[i] || solo[i - 1];
+        var last = i === rows.length - 1 || solo[i] || solo[i + 1];
+        setFlag(r, 'mx-row-first', first);
+        setFlag(r, 'mx-row-last', last);
+        setFlag(r, 'mx-row-gap', first && i > 0);
+      });
+    });
+  }
+  function buildSettingsPages() {
+    settingsView = $('view-settings');
+    var nav = $('settings-nav');
+    var search = nav && nav.querySelector('.settings-search-box');
+    var input = $('settings-search-input');
+    if (!settingsView || !search || !input || nav.querySelector('.mx-sp-groups')) return;
+
+    var title = document.createElement('h1');
+    title.className = 'mx-sp-title';
+    title.textContent = 'Settings';
+    nav.insertBefore(title, nav.firstChild);
+
+    // The app card: Melodix and its version; opens About.
+    var card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'mx-sp-app';
+    card.innerHTML = '<img class="mx-sp-app-icon" alt="" src="../../assets/icon.png">' +
+      '<span class="mx-sp-app-text"><span class="mx-sp-app-name">Melodix</span><span class="mx-sp-app-sub"></span></span>' + CHEVRON;
+    var ver = $('about-version');
+    card.querySelector('.mx-sp-app-sub').textContent = (ver && ver.textContent.trim()) || 'Your music, your world';
+    card.addEventListener('click', function () {
+      var about = nav.querySelector('.settings-nav-btn[data-cat="about"]');
+      if (about) about.click();
+    });
+    search.after(card);
+
+    var groups = document.createElement('div');
+    groups.className = 'mx-sp-groups';
+    SP_GROUPS.forEach(function (g) {
+      var box = document.createElement('div');
+      box.className = 'mx-sp-group';
+      g.cats.forEach(function (cat) {
+        var btn = nav.querySelector('.settings-nav-btn[data-cat="' + cat + '"]');
+        var label = btn && btn.querySelector('span');
+        if (!label) return;
+        // The name stays the button's first span: app.js titles the page with it.
+        var text = document.createElement('div');
+        text.className = 'mx-sp-text';
+        var sub = document.createElement('span');
+        sub.className = 'mx-sp-sub';
+        sub.textContent = SP_INFO[cat] || '';
+        btn.insertBefore(text, label);
+        text.appendChild(label);
+        text.appendChild(sub);
+        btn.insertAdjacentHTML('beforeend', CHEVRON);
+        box.appendChild(btn);
+      });
+      if (!box.children.length) return;
+      var head = document.createElement('div');
+      head.className = 'mx-sp-label';
+      head.textContent = g.label;
+      groups.appendChild(head);
+      groups.appendChild(box);
+    });
+    card.after(groups);
+
+    // The page's way back, above its title.
+    var hero = $('settings-hero');
+    if (hero) {
+      var back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'mx-sp-back';
+      back.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Settings</span>';
+      back.addEventListener('click', function () { setSettingsPage('list'); });
+      hero.insertBefore(back, hero.firstChild);
+    }
+
+    nav.addEventListener('click', function (e) {
+      if (e.target.closest('.settings-nav-btn')) setSettingsPage('page');
+    });
+    settingsView.addEventListener('click', function (e) {
+      if (e.target.closest('.settings-more-link')) requestAnimationFrame(function () { setSettingsPage('page'); markRows(); });
+    });
+    input.addEventListener('input', function () {
+      setSettingsPage(input.value.trim() ? 'search' : 'list');
+    });
+    // Settings opens on the list; its tab, tapped again, comes back to it.
+    var wasOn = settingsView.classList.contains('active');
+    new MutationObserver(function () {
+      var on = settingsView.classList.contains('active');
+      if (on && !wasOn) setSettingsPage(input.value.trim() ? 'search' : 'list');
+      wasOn = on;
+    }).observe(settingsView, { attributes: true, attributeFilter: ['class'] });
+    var tab = $('nav-settings');
+    if (tab) tab.addEventListener('click', function () { if (spMode === 'page') setSettingsPage('list'); });
+    setSettingsPage(input.value.trim() ? 'search' : 'list');
+  }
+  // Back on a settings page: to the list; while searching: clear the search.
+  function settingsBack() {
+    if (activeViewId() !== 'view-settings' || !spMode || spMode === 'list') return false;
+    if (spMode === 'search') {
+      var input = $('settings-search-input');
+      input.value = '';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      setSettingsPage('list');
+    }
+    return true;
+  }
+
   // ---- Update island: a few seconds, then away -----------------------------------
   // On the desktop the "Update available" island stays at the top of the
   // window. On a phone it would sit over the page all the time, so it shows
@@ -1304,6 +1478,7 @@
     bindQueueToPlayer();
     buildMore();
     buildTabSettings();
+    if (isPhone()) buildSettingsPages();
     watchUpdateIsland();
     syncBars();
     // The desktop lyrics side panel has no place on a phone (the full-screen

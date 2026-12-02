@@ -377,116 +377,391 @@ html.mx-android:not(#_):not(#__) body.perf .moodex-ctx-menu {
     overflow-wrap: anywhere;
   }
 
-  /* Settings: the search on its own line, the sections as one row of
-   * icons under it (the hero below names the open one), content full
-   * width. */
+  /* Settings, like the phone's own Settings app (mobile.js builds it):
+   *  - the list: a large title, the search, the Melodix card (opens About)
+   *    and the sections in grouped cards, each row an icon tile in the
+   *    section's colour, its name, what it holds and a chevron;
+   *  - a section: its own page, a "< Settings" link and a large title over
+   *    the settings, which sit in rounded cards split by hairlines.
+   * Searching shows the results under the search box. */
   html.mx-android:not(#_):not(#__) .settings-view {
-    padding: 8px 12px 16px !important;
+    --mx-sp-card: color-mix(in srgb, var(--md-sys-color-on-surface-solid, #fff) 6%, transparent);
+    --mx-sp-line: color-mix(in srgb, var(--md-sys-color-on-surface-solid, #fff) 9%, transparent);
+    --mx-sp-press: color-mix(in srgb, var(--md-sys-color-on-surface-solid, #fff) 8%, transparent);
+    padding: 4px 14px 24px !important;
     box-sizing: border-box;
   }
   html.mx-android:not(#_):not(#__) .settings-layout {
     flex-direction: column !important;
-    gap: 12px !important;
+    gap: 0 !important;
   }
   html.mx-android:not(#_):not(#__) .settings-nav {
     position: static !important;
+    display: block !important;
     flex: 0 0 auto !important;
-    flex-direction: row !important;
-    flex-wrap: wrap !important;
     align-self: stretch !important;
-    align-items: center !important;
     width: 100% !important;
     max-width: 100% !important;
     height: auto !important;
     min-height: 0 !important;
     max-height: none !important;
-    gap: 8px 2px !important;
     overflow: visible !important;
     padding: 0 !important;
     margin: 0 !important;
+    background: none !important;
+    border: none !important;
+    box-shadow: none !important;
     box-sizing: border-box;
+  }
+  html.mx-android:not(#_):not(#__) #view-settings.mx-sp-page .settings-nav,
+  html.mx-android:not(#_):not(#__) #view-settings.mx-sp-list .settings-pane,
+  html.mx-android:not(#_):not(#__) #view-settings.mx-sp-search :is(.mx-sp-app, .mx-sp-groups, .settings-hero),
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn { display: none !important; }
+
+  html.mx-android:not(#_):not(#__) .mx-sp-title {
+    margin: 10px 4px 14px;
+    font-size: 34px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    color: var(--md-sys-color-on-surface);
   }
   html.mx-android:not(#_):not(#__) .settings-nav > .settings-search-box {
-    flex: 1 1 100% !important;
     width: 100% !important;
     max-width: none !important;
+    height: 46px !important;
     margin: 0 !important;
+    padding: 0 16px !important;
+    border: none !important;
+    border-radius: 999px !important;
+    background: var(--mx-sp-card) !important;
+    box-shadow: none !important;
     box-sizing: border-box;
   }
-  /* The sections: tiles of icon and name, four to a row, so each can be
-   * found by its name (icons alone left Banners, Tracks and the rest to
-   * guesswork). */
-  html.mx-android:not(#_):not(#__) .settings-nav {
-    display: grid !important;
-    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 6px !important;
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-search-box input { font-size: 15px !important; }
+
+  /* The Melodix card */
+  html.mx-android:not(#_):not(#__) .mx-sp-app {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    margin: 16px 0 0;
+    padding: 16px 14px 16px 16px;
+    border: 1px solid color-mix(in srgb, var(--md-sys-color-primary) 22%, transparent);
+    border-radius: 26px;
+    overflow: hidden;
+    isolation: isolate;
+    background:
+      radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent), transparent 60%),
+      linear-gradient(135deg, color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent), var(--mx-sp-card));
+    color: var(--md-sys-color-on-surface);
+    font: inherit;
+    text-align: left;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform 0.25s var(--mx-spring, ease);
   }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-search-box { grid-column: 1 / -1; margin-bottom: 4px !important; }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn {
-    min-width: 0 !important;
-    width: auto !important;
+  html.mx-android:not(#_):not(#__) .mx-sp-app:active { transform: scale(0.98); }
+  html.mx-android:not(#_):not(#__) .mx-sp-app-icon {
+    flex: 0 0 auto;
+    width: 58px;
+    height: 58px;
+    border-radius: 17px;
+    object-fit: cover;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+  html.mx-android:not(#_):not(#__) .mx-sp-app-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  html.mx-android:not(#_):not(#__) .mx-sp-app-name { font-size: 20px; font-weight: 750; letter-spacing: -0.01em; }
+  html.mx-android:not(#_):not(#__) .mx-sp-app-sub { font-size: 13px; color: var(--md-sys-color-on-surface-variant); }
+
+  /* The sections */
+  html.mx-android:not(#_):not(#__) .mx-sp-label {
+    margin: 24px 16px 8px;
+    font-size: 13px;
+    font-weight: 650;
+    letter-spacing: 0.01em;
+    color: var(--md-sys-color-primary);
+  }
+  html.mx-android:not(#_):not(#__) .mx-sp-group {
+    border-radius: 24px;
+    background: var(--mx-sp-card);
+    overflow: hidden;
+  }
+  html.mx-android:not(#_):not(#__) .mx-sp-group > .settings-nav-btn {
+    position: relative !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 14px !important;
+    width: 100% !important;
     max-width: none !important;
     height: auto !important;
-    min-height: 64px !important;
+    min-height: 66px !important;
     margin: 0 !important;
-    padding: 6px 2px 5px !important;
-    display: flex !important;
-    flex-direction: column !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 5px !important;
-    border-radius: 18px !important;
+    padding: 10px 14px 10px 14px !important;
+    border: none !important;
+    border-radius: 0 !important;
     background: transparent !important;
     box-shadow: none !important;
-    color: var(--md-sys-color-on-surface-variant) !important;
-    transition: transform 0.3s var(--mx-spring, ease), color 0.2s ease !important;
+    color: var(--md-sys-color-on-surface) !important;
+    text-align: left !important;
+    transform: none !important;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 0.15s ease !important;
   }
-  /* (Startup has nothing on Android: see the hide list in section 1.) */
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn[data-cat="startup"] { display: none !important; }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn:active { transform: scale(0.92) !important; }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn > span {
+  html.mx-android:not(#_):not(#__) .mx-sp-group > .settings-nav-btn:active { background: var(--mx-sp-press) !important; }
+  html.mx-android:not(#_):not(#__) .mx-sp-group > .settings-nav-btn + .settings-nav-btn::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 66px;
+    right: 0;
+    height: 1px;
+    background: var(--mx-sp-line);
+  }
+  /* The icon: white on a tile in the section's own colour. */
+  html.mx-android:not(#_):not(#__) :is(.mx-sp-group > .settings-nav-btn, .settings-hero) { --sp-c: var(--md-sys-color-primary); }
+  html.mx-android:not(#_):not(#__) :is(.settings-nav-btn, .settings-hero)[data-cat="interface"] { --sp-c: #4f7cff; }
+  html.mx-android:not(#_):not(#__) :is(.settings-nav-btn, .settings-hero)[data-cat="theme"] { --sp-c: #e0589f; }
+  html.mx-android:not(#_):not(#__) :is(.settings-nav-btn, .settings-hero)[data-cat="banners"] { --sp-c: #f5803e; }
+  html.mx-android:not(#_):not(#__) :is(.settings-nav-btn, .settings-hero)[data-cat="tracks"] { --sp-c: #1fae77; }
+  html.mx-android:not(#_):not(#__) :is(.settings-nav-btn, .settings-hero)[data-cat="integrations"] { --sp-c: #8b5cf6; }
+  html.mx-android:not(#_):not(#__) :is(.settings-nav-btn, .settings-hero)[data-cat="storage"] { --sp-c: #159fb3; }
+  html.mx-android:not(#_):not(#__) :is(.settings-nav-btn, .settings-hero)[data-cat="advanced"] { --sp-c: #6b7385; }
+  html.mx-android:not(#_):not(#__) :is(.settings-nav-btn, .settings-hero)[data-cat="about"] { --sp-c: #e9a23b; }
+  html.mx-android:not(#_):not(#__) .mx-sp-group > .settings-nav-btn > svg:first-child {
+    flex: 0 0 auto !important;
+    width: 20px !important;
+    height: 20px !important;
+    margin: 0 !important;
+    padding: 9px !important;
+    border-radius: 12px !important;
+    background: linear-gradient(150deg, color-mix(in srgb, var(--sp-c) 72%, #fff), var(--sp-c)) !important;
+    color: #fff !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 3px 10px color-mix(in srgb, var(--sp-c) 35%, transparent) !important;
+  }
+  html.mx-android:not(#_):not(#__) .mx-sp-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  html.mx-android:not(#_):not(#__) .mx-sp-text > span {
     display: block !important;
-    max-width: 100% !important;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 11px !important;
-    font-weight: 600 !important;
-    line-height: 1.35 !important;
     letter-spacing: 0 !important;
   }
-  /* The icon sits in a tinted chip that fills with the accent when its
-   * section is open (like Android's own navigation). */
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn > svg {
-    flex: 0 0 auto;
-    width: 22px !important;
-    height: 22px !important;
+  html.mx-android:not(#_):not(#__) .mx-sp-text > span:first-child { font-size: 16px !important; font-weight: 600 !important; line-height: 1.3 !important; color: var(--md-sys-color-on-surface) !important; }
+  html.mx-android:not(#_):not(#__) .mx-sp-text > .mx-sp-sub { font-size: 12.5px !important; font-weight: 400 !important; line-height: 1.35 !important; color: var(--md-sys-color-on-surface-variant) !important; }
+  html.mx-android:not(#_):not(#__) .mx-sp-chev {
+    flex: 0 0 auto !important;
+    width: 18px !important;
+    height: 18px !important;
     margin: 0 !important;
-    padding: 6px 14px !important;
-    border-radius: 17px !important;
-    background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent) !important;
-    color: var(--md-sys-color-primary) !important;
-    transition: background-color 0.25s ease, color 0.25s ease, padding 0.3s var(--mx-spring, ease) !important;
+    padding: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    color: var(--md-sys-color-on-surface-variant) !important;
+    opacity: 0.55;
   }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn.active { color: var(--md-sys-color-on-surface) !important; }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn.active > span { font-weight: 700 !important; }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn.active > svg {
-    padding: 6px 18px !important;
-    background: var(--md-sys-color-primary) !important;
-    color: var(--md-sys-color-on-primary) !important;
-  }
-  html.mx-android:not(#_):not(#__) .settings-pane,
-  html.mx-android:not(#_):not(#__) .settings-hero {
+
+  /* A section's page: back link, icon and large title. */
+  html.mx-android:not(#_):not(#__) .settings-pane {
     min-width: 0 !important;
     max-width: 100% !important;
     width: 100% !important;
+    padding: 0 !important;
     box-sizing: border-box;
   }
+  html.mx-android:not(#_):not(#__) #view-settings.mx-sp-search .settings-pane { margin-top: 18px !important; }
   html.mx-android:not(#_):not(#__) .settings-pane * { max-width: 100%; }
+  html.mx-android:not(#_):not(#__) .settings-hero {
+    display: grid !important;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 14px;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    min-height: 0 !important;
+    margin: 0 0 18px !important;
+    padding: 0 4px !important;
+    border: none !important;
+    border-radius: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    overflow: visible !important;
+    box-sizing: border-box;
+  }
+  html.mx-android:not(#_):not(#__) .settings-hero::before,
+  html.mx-android:not(#_):not(#__) .settings-hero::after,
+  html.mx-android:not(#_):not(#__) .settings-hero .settings-hero-eyebrow { display: none !important; }
+  html.mx-android:not(#_):not(#__) .mx-sp-back {
+    grid-column: 1 / -1;
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 38px;
+    margin: 4px 0 12px -10px;
+    padding: 0 14px 0 6px;
+    border: none;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--md-sys-color-primary);
+    font: inherit;
+    font-size: 16px;
+    font-weight: 600;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html.mx-android:not(#_):not(#__) .mx-sp-back:active { background: var(--mx-sp-press); }
+  html.mx-android:not(#_):not(#__) .mx-sp-back svg { width: 24px; height: 24px; }
+  html.mx-android:not(#_):not(#__) .settings-hero .settings-hero-icon {
+    width: 52px !important;
+    height: 52px !important;
+    margin: 0 !important;
+    border-radius: 16px !important;
+    display: flex !important;
+    align-items: center;
+    justify-content: center;
+    background: linear-gradient(150deg, color-mix(in srgb, var(--sp-c) 72%, #fff), var(--sp-c)) !important;
+    color: #fff !important;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 6px 18px color-mix(in srgb, var(--sp-c) 38%, transparent) !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-hero .settings-hero-icon svg { width: 26px !important; height: 26px !important; }
+  html.mx-android:not(#_):not(#__) .settings-hero .settings-hero-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+  html.mx-android:not(#_):not(#__) .settings-hero .settings-hero-title {
+    margin: 0 !important;
+    font-size: 30px !important;
+    font-weight: 800 !important;
+    line-height: 1.1 !important;
+    letter-spacing: -0.025em !important;
+    color: var(--md-sys-color-on-surface) !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-hero .settings-hero-desc,
+  html.mx-android:not(#_):not(#__) .settings-hero .settings-hero-text > :last-child:not(.settings-hero-title) {
+    margin: 0 !important;
+    font-size: 13px !important;
+    line-height: 1.4 !important;
+    color: var(--md-sys-color-on-surface-variant) !important;
+  }
+
+  /* The settings: rounded cards of rows, split by hairlines, the switch or
+   * value on the right. mobile.js marks each card's first and last rows
+   * (mx-row-first/-last) and the cards after the first (mx-row-gap). */
+  html.mx-android:not(#_):not(#__) .settings-pane .m3-group {
+    gap: 0 !important;
+    padding: 0 !important;
+    margin: 0 0 18px !important;
+    border-radius: 0 !important;
+    background: none !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane .m3-group > *,
+  html.mx-android:not(#_):not(#__) .settings-pane .settings-group > .setting-item {
+    position: relative;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    background: var(--mx-sp-card) !important;
+    box-shadow: none !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane :is(.m3-group, .settings-group) > .mx-row-gap { margin-top: 14px !important; }
+  html.mx-android:not(#_):not(#__) .settings-pane .settings-group { margin: 0 0 18px !important; padding: 0 !important; border: none !important; background: none !important; }
+  html.mx-android:not(#_):not(#__) .settings-pane :is(.m3-group, .settings-group) > .mx-row-first { border-top-left-radius: 24px !important; border-top-right-radius: 24px !important; }
+  html.mx-android:not(#_):not(#__) .settings-pane :is(.m3-group, .settings-group) > .mx-row-last { border-bottom-left-radius: 24px !important; border-bottom-right-radius: 24px !important; }
+  html.mx-android:not(#_):not(#__) .settings-pane .m3-group > :not(.mx-row-first)::before,
+  html.mx-android:not(#_):not(#__) .settings-pane .settings-group > .setting-item:not(.mx-row-first)::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 18px;
+    right: 0;
+    height: 1px;
+    background: var(--mx-sp-line);
+    pointer-events: none;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane .setting-item {
+    padding: 15px 18px !important;
+    min-height: 58px;
+    box-sizing: border-box;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane .setting-item.clickable:active { background: linear-gradient(var(--mx-sp-press), var(--mx-sp-press)), var(--mx-sp-card) !important; }
   html.mx-android:not(#_):not(#__) .setting-item-top {
     flex-wrap: wrap;
+    align-items: center;
+    column-gap: 14px;
     row-gap: 8px;
   }
+  /* A switch stays on its row's right, beside the words, never under them. */
+  html.mx-android:not(#_):not(#__) .setting-item-top:has(> .effect-switch-btn) { flex-wrap: nowrap !important; justify-content: space-between !important; }
+  html.mx-android:not(#_):not(#__) .setting-item-top:has(> .effect-switch-btn) > :first-child { flex: 1 1 auto; min-width: 0; }
+  html.mx-android:not(#_):not(#__) .setting-item-top > .effect-switch-btn { flex: 0 0 auto !important; margin: 0 !important; }
+  html.mx-android:not(#_):not(#__) .settings-pane .setting-name {
+    font-size: 15.5px !important;
+    font-weight: 550 !important;
+    line-height: 1.3 !important;
+    color: var(--md-sys-color-on-surface) !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane .setting-name ~ span:not(.setting-value),
+  html.mx-android:not(#_):not(#__) .settings-pane .setting-hint {
+    font-size: 12.5px !important;
+    line-height: 1.4 !important;
+    color: var(--md-sys-color-on-surface-variant) !important;
+  }
+  /* A slider's value: a small accent chip. */
+  html.mx-android:not(#_):not(#__) .settings-pane .setting-value {
+    flex: 0 0 auto;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent);
+    color: var(--md-sys-color-primary) !important;
+    font-size: 12.5px !important;
+    font-weight: 650 !important;
+    font-variant-numeric: tabular-nums;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane .settings-group-title,
+  html.mx-android:not(#_):not(#__) .settings-pane .settings-section-title {
+    display: block;
+    margin: 22px 18px 8px !important;
+    padding: 0 !important;
+    font-size: 13px !important;
+    font-weight: 650 !important;
+    letter-spacing: 0.01em !important;
+    text-transform: none !important;
+    color: var(--md-sys-color-primary) !important;
+    background: none !important;
+    border: none !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane .settings-section > .settings-section-title:first-child { margin-top: 0 !important; }
+  /* A titled block (Make it yours, Tab bar): the title, a line under it and
+   * its button on the right, lined up with the cards' text. */
+  html.mx-android:not(#_):not(#__) .settings-pane .ts-custom-head {
+    display: flex !important;
+    align-items: flex-end !important;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 26px 4px 10px 18px !important;
+    padding: 0 !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane .ts-custom-head .settings-section-title { margin: 0 0 3px !important; }
+  html.mx-android:not(#_):not(#__) .settings-pane .ts-custom-sub {
+    display: block;
+    font-size: 12.5px !important;
+    line-height: 1.4 !important;
+    color: var(--md-sys-color-on-surface-variant) !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-pane .ts-custom-head > button { flex: 0 0 auto; }
+  /* A section's own name at its top: the page title already says it. */
+  html.mx-android:not(#_):not(#__) #view-settings:not(.mx-sp-search) .settings-section > .settings-section-title:first-child { display: none !important; }
+  /* Advanced is open on its own page (mobile.js); its fold header goes. */
+  html.mx-android:not(#_):not(#__) #view-settings:not(.mx-sp-search) .settings-section > .adv-section-header { display: none !important; }
+  /* A row's button that wraps under long words goes to the right. */
+  html.mx-android:not(#_):not(#__) .settings-pane .setting-item-top > button:last-child:not(:first-child) { margin-left: auto !important; }
+
+  /* Moving between the list and a page. */
+  html.mx-android:not(#_):not(#__) #view-settings.mx-sp-in-r .settings-pane { animation: mxSpInR 0.34s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  html.mx-android:not(#_):not(#__) #view-settings.mx-sp-in-l .settings-nav { animation: mxSpInL 0.34s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  @keyframes mxSpInR { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: none; } }
+  @keyframes mxSpInL { from { opacity: 0; transform: translateX(-32px); } to { opacity: 1; transform: none; } }
 
   /* -- Bottom tab bar (the sidebar) --------------------------------------- */
   html.mx-android:not(#_):not(#__) .sidebar {
@@ -1581,6 +1856,23 @@ html.mx-android:not(#_):not(#__) body.perf {
     -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
     mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
   }
+  /* Cover shapes on: the shape canvas (120px, the cover drawn 70px wide in
+   * its middle, its own wavy progress ring around it) is drawn at the scale
+   * that makes the cover itself 46px. Squeezed into 46px, the cover shrank
+   * to 27px inside two rings. Its ring is the progress, so ours steps aside. */
+  html.mx-android:not(#_):not(#__) body.m3-cover-on:not(.mx-np-open) .playbar .artwork-wrapper #m3c-canvas {
+    width: calc(46px * 120 / 70) !important;
+    height: calc(46px * 120 / 70) !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    flex-basis: auto !important;
+    border-radius: 0 !important;
+  }
+  html.mx-android:not(#_):not(#__) body.m3-cover-on .playbar .artwork-wrapper::after { display: none; }
+  /* The desktop fades the artist's last 24px for its marquee; here a short
+   * name lost its last letters to it. Long names end with an ellipsis. */
+  html.mx-android:not(#_):not(#__) .playbar #playbar-artist { -webkit-mask-image: none !important; mask-image: none !important; }
   html.mx-android:not(#_):not(#__) .playbar .track-meta {
     display: grid !important;
     grid-template-columns: minmax(0, max-content) 1fr;
