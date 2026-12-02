@@ -42,7 +42,7 @@ The page has no audio files. `js/audio.js` builds three short tracks live with W
 
 All copy lives in `index.html`, in page order. Filled in at runtime:
 
-- **Version, installer size and download link** come from the GitHub API (`initRelease` in `js/ui.js`). The values in the HTML (`v2.1.6`, `25.5 MB`) are only fallbacks.
+- **Version, sizes and download links** come from the GitHub API (`initRelease` in `js/ui.js`): the Windows installer (`[data-download]`, `[data-size]`) and the Android APK, arm64-v8a or else universal (`[data-android]`, `[data-apk-size]`). The values in the HTML are only fallbacks. On an Android phone the Android button becomes the main one.
 - **The changelog** is static. Add the newest release at the top of `<ol class="log">` and drop the oldest.
 - **Lyrics** are the `<li>` items in `#ka-lines`; `data-tr` holds the Spanish line shown by *Translate*.
 

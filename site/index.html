@@ -7,7 +7,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Melodix - Your Music. Your World.</title>
   <meta name="description"
-    content="Melodix is a free, open-source music player for Windows. One search across YouTube Music, YouTube, SoundCloud, Spotify, Yandex Music and your own files, with synced lyrics, a 10-band EQ and no account or tracking.">
+    content="Melodix is a free, open-source music player for Windows and Android. One search across YouTube Music, YouTube, SoundCloud, Spotify, Yandex Music and your own files, with synced lyrics, a 10-band EQ and no account or tracking.">
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#07090F">
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#F6F7FB">
   <meta name="color-scheme" content="dark light">
@@ -29,7 +29,7 @@
   <meta property="og:site_name" content="Melodix">
   <meta property="og:title" content="Melodix - Your Music. Your World.">
   <meta property="og:description"
-    content="A free, open-source music player for Windows. Every source in one search, synced lyrics, a real audio suite. No account, no tracking.">
+    content="A free, open-source music player for Windows and Android. Every source in one search, synced lyrics, a real audio suite. No account, no tracking.">
   <meta property="og:image" content="/img/og.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
@@ -47,7 +47,7 @@
   <script type="module" src="/js/main.js"></script>
 
   <script type="application/ld+json">
-  {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Melodix","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","downloadUrl":"https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest","author":{"@type":"Person","name":"Inosh Matheesha"}}
+  {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Melodix","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11, Android 8.0+","offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"license":"https://opensource.org/licenses/MIT","downloadUrl":"https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest","author":{"@type":"Person","name":"Inosh Matheesha"}}
   </script>
 </head>
 
@@ -198,6 +198,10 @@
       <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
     </symbol>
     <!-- brand mark: Simple Icons (CC0) -->
+    <symbol id="b-android" viewBox="0 0 24 24">
+      <path fill="currentColor" stroke="none"
+        d="M17.6 9.48 19.44 6.3a.38.38 0 0 0-.66-.38l-1.87 3.23a11.46 11.46 0 0 0-9.82 0L5.22 5.92a.38.38 0 0 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52ZM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5Z" />
+    </symbol>
     <symbol id="b-github" viewBox="0 0 24 24">
       <path fill="currentColor" stroke="none"
         d="M12 2a10 10 0 0 0-3.16 19.49c.5.09.68-.22.68-.48v-1.7c-2.78.6-3.37-1.34-3.37-1.34-.45-1.16-1.11-1.47-1.11-1.47-.91-.62.07-.6.07-.6 1 .07 1.53 1.03 1.53 1.03.9 1.52 2.34 1.08 2.91.83.09-.65.35-1.09.63-1.34-2.22-.25-4.55-1.11-4.55-4.94 0-1.09.39-1.98 1.03-2.68-.1-.25-.45-1.27.1-2.65 0 0 .84-.27 2.75 1.02a9.6 9.6 0 0 1 5 0c1.91-1.29 2.75-1.02 2.75-1.02.55 1.38.2 2.4.1 2.65.64.7 1.03 1.59 1.03 2.68 0 3.84-2.34 4.68-4.57 4.93.36.31.68.92.68 1.85v2.74c0 .27.18.58.69.48A10 10 0 0 0 12 2Z" />
@@ -259,6 +263,9 @@
         href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest"><svg class="i">
           <use href="#i-dl" />
         </svg>Download for Windows</a>
+      <a class="btn" data-android href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest/download/Melodix-2.1.9-arm64-v8a.apk"><svg class="i">
+          <use href="#b-android" />
+        </svg>Get it for Android</a>
     </div>
   </header>
 
@@ -268,7 +275,7 @@
       <canvas class="horizon" id="horizon" aria-hidden="true"></canvas>
       <div class="hero-in" id="hero-in">
         <a class="pill-new fade" href="#changelog"><span class="pulse-dot"></span><span>New in <b
-              data-version>v2.1.8</b>: a visualizer you can tune</span><svg class="i">
+              data-version>v2.1.9</b>: Melodix for Android</span><svg class="i">
             <use href="#i-arrow" />
           </svg></a>
         <svg class="hero-mark fade" id="hero-mark" viewBox="120 300 784 424" aria-hidden="true">
@@ -293,13 +300,18 @@
             aria-hidden="true"><span class="grad">world.</span></span>
         </h1>
         <p class="lead fade">One free player for YouTube Music, YouTube, SoundCloud, Spotify, Yandex Music and the files
-          on your PC. Synced lyrics, a real audio suite, and no account, ads or tracking.</p>
+          on your PC or phone. Synced lyrics, a real audio suite, and no account, ads or tracking.</p>
         <div class="cta-row fade">
           <a class="btn btn-pri btn-xl" data-download
             href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest">
             <svg class="i">
               <use href="#i-dl" />
-            </svg>Download for Windows <small><span data-version>v2.1.8</span> · <span data-size>25.5 MB</span></small>
+            </svg>Download for Windows <small><span data-version>v2.1.9</span> · <span data-size>25.5 MB</span></small>
+          </a>
+          <a class="btn btn-xl" data-android href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest/download/Melodix-2.1.9-arm64-v8a.apk">
+            <svg class="i">
+              <use href="#b-android" />
+            </svg>Get it for Android <small><span data-version>v2.1.9</span> · <span data-apk-size>68.5 MB</span></small>
           </a>
           <button class="btn btn-play btn-xl" type="button" data-play aria-label="Play the Melodix intro">
             <span class="pp"><svg class="i ic-play">
@@ -313,7 +325,7 @@
         </div>
         <ul class="chips fade" aria-label="At a glance">
           <li>Free &amp; open source</li>
-          <li>Windows 10 &amp; 11</li>
+          <li>Windows &amp; Android</li>
           <li>No account</li>
           <li>No tracking</li>
           <li>132 languages</li>
@@ -810,12 +822,16 @@
           <p class="eyebrow">Changelog</p>
           <h2 id="cl-h">Getting better <span class="grad">every week.</span></h2>
           <p class="lead">Installed copies update themselves: an <em>Update available</em> pill appears on Home, and one
-            click installs it.</p>
+            click installs it. On Android, the update is offered right in the app.</p>
         </header>
         <ol class="log">
           <li class="rv"><a
+              href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/tag/v2.1.9"><span
+                class="ver">v2.1.9 <em>Latest</em></span><span class="what">Melodix for Android, plus covers and lengths
+                for downloaded songs and hold-to-reorder on touchscreens.</span></a></li>
+          <li class="rv"><a
               href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/tag/v2.1.8"><span
-                class="ver">v2.1.8 <em>Latest</em></span><span class="what">Set the visualizer's height, gap, number of
+                class="ver">v2.1.8</span><span class="what">Set the visualizer's height, gap, number of
                 bars and colours (gradient, solid or rainbow).</span></a></li>
           <li class="rv"><a
               href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/tag/v2.1.7"><span
@@ -844,9 +860,6 @@
               href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/tag/v2.1.1"><span
                 class="ver">v2.1.1</span><span class="what">Originals instead of covers, no wrong-song playback,
                 smoother lyrics and covers.</span></a></li>
-          <li class="rv"><a
-              href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/tag/v2.1.0"><span
-                class="ver">v2.1.0</span><span class="what">Smoother and lighter, with signed builds.</span></a></li>
         </ol>
         <p class="center rv"><a class="btn"
             href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases">All releases<svg class="i">
@@ -864,13 +877,17 @@
           </div>
           <div class="dl-copy">
             <h2 id="dl-h">Press play on <span class="grad">your world.</span></h2>
-            <p class="lead">Free forever, open source under MIT. One click to install, and your data stays put when you
-              update.</p>
+            <p class="lead">Free forever, open source under MIT. One click to install on Windows, one tap on Android, and
+              your data stays put when you update.</p>
             <div class="cta-row cta-left">
               <a class="btn btn-pri btn-xl" data-download
                 href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest"><svg class="i">
                   <use href="#i-dl" />
-                </svg>Download for Windows <small><span data-version>v2.1.8</span> · <span data-size>25.5
+                </svg>Download for Windows <small><span data-version>v2.1.9</span> · <span data-size>25.5
+                    MB</span></small></a>
+              <a class="btn btn-xl" data-android href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest/download/Melodix-2.1.9-arm64-v8a.apk"><svg class="i">
+                  <use href="#b-android" />
+                </svg>Get it for Android <small><span data-version>v2.1.9</span> · <span data-apk-size>68.5
                     MB</span></small></a>
               <a class="btn btn-xl" href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld"><svg class="i">
                   <use href="#b-github" />
@@ -881,6 +898,11 @@
               </svg><span>Windows may say it "protected your PC". Melodix is signed by its publisher <b>MoOdY69</b> with
                 a self-signed certificate that SmartScreen does not know yet. Choose <b>More info → Run
                   anyway</b>.</span></p>
+            <p class="small note"><svg class="i">
+                <use href="#b-android" />
+              </svg><span>On Android 8.0 or newer, open the APK and allow your browser to install apps when asked.
+                Older 32-bit phones need the <a href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest">armeabi-v7a file</a> from the release
+                page.</span></p>
           </div>
         </div>
       </div>
@@ -922,6 +944,18 @@
                 <p>It is signed by <b>MoOdY69</b>, but with a self-signed certificate SmartScreen has not seen yet. To
                   check you have the real file, right-click it → <b>Properties → Digital Signatures</b>. The signer
                   should be MoOdY69, and the SHA-256 should match the release notes.</p>
+              </div>
+            </div>
+          </div>
+          <div class="faq-item rv">
+            <h3><button class="faq-q" type="button" aria-expanded="false" aria-controls="fa-android">Is there an
+                Android app?<i></i></button></h3>
+            <div class="faq-a" id="fa-android" role="region">
+              <div>
+                <p>Yes, since v2.1.9: the same library, lyrics, downloads and audio effects, with a full-screen player,
+                  lock-screen controls and a tab bar you choose. <a href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest/download/Melodix-2.1.9-arm64-v8a.apk">Download the APK</a> (Android 8.0 or
+                  newer; most phones need <b>arm64-v8a</b>, older 32-bit phones <b>armeabi-v7a</b>, and
+                  <b>universal</b> works everywhere). It updates itself from inside the app.</p>
               </div>
             </div>
           </div>

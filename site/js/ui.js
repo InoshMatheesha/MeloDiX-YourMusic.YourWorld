@@ -150,15 +150,37 @@ export function initLangRoll() {
 
 /* ---------- live release info: version, size and a direct installer link ---------- */
 export function initRelease() {
+  // On an Android phone the Android download is the main button (and comes
+  // first); everyone else keeps Windows as the main one.
+  if (/Android/i.test(navigator.userAgent)) {
+    document.documentElement.classList.add('on-android');
+    $$('[data-android]').forEach((a) => {
+      a.classList.add('btn-pri');
+      const twin = a.parentElement && a.parentElement.querySelector('[data-download]');
+      if (twin) { twin.classList.remove('btn-pri'); a.parentElement.insertBefore(a, twin); }
+    });
+  }
+  const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
   const run = () => fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
     .then((rel) => {
-      const asset = (rel.assets || []).find((a) => /-setup\.exe$/i.test(a.name));
-      if (!asset) return;
+      const assets = rel.assets || [];
       const v = String(rel.tag_name || '').replace(/^v/i, '');
-      $$('[data-download]').forEach((a) => (a.href = asset.browser_download_url));
-      $$('[data-version]').forEach((el) => (el.textContent = `v${v}`));
-      $$('[data-size]').forEach((el) => (el.textContent = `${(asset.size / 1048576).toFixed(1)} MB`));
+      const exe = assets.find((a) => /-setup\.exe$/i.test(a.name));
+      // Most phones are 64-bit ARM; the universal APK is the fallback.
+      const apk = assets.find((a) => /arm64-v8a\.apk$/i.test(a.name)) || assets.find((a) => /universal\.apk$/i.test(a.name));
+      if (exe || apk) $$('[data-version]').forEach((el) => (el.textContent = `v${v}`));
+      if (exe) {
+        $$('[data-download]').forEach((a) => (a.href = exe.browser_download_url));
+        $$('[data-size]').forEach((el) => (el.textContent = mb(exe.size)));
+      }
+      if (apk) {
+        $$('[data-android]').forEach((a) => (a.href = apk.browser_download_url));
+        $$('[data-apk-size]').forEach((el) => (el.textContent = mb(apk.size)));
+        if (document.documentElement.classList.contains('on-android')) {
+          $$('a.hide-sm[data-download]').forEach((a) => (a.href = apk.browser_download_url));
+        }
+      }
     })
     .catch(() => {}); // the static links and text stay as they are
   if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 3000 }); else setTimeout(run, 1500);
