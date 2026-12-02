@@ -109,7 +109,7 @@ export function initReveal() {
   loop.observe($('#download'));
 }
 
-/* ---------- desktop pointer effects: tile spotlight, magnetic buttons ---------- */
+/* ---------- desktop pointer effects: a soft spotlight on feature tiles (buttons stay still) ---------- */
 export function initPointerFx() {
   if (!env.fine || env.reduce) return;
   let epoch = 0;
@@ -128,7 +128,6 @@ export function initPointerFx() {
     el.addEventListener('pointerleave', () => { cancelAnimationFrame(raf); raf = 0; rect = null; onLeave(); });
   };
   for (const c of $$('.tile')) track(c, (x, y) => { c.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`); c.style.setProperty('--my', `${(y * 100).toFixed(1)}%`); }, () => {});
-  for (const b of $$('.mag')) track(b, (x, y, r) => { b.style.translate = `${((x - 0.5) * r.width * 0.16).toFixed(1)}px ${((y - 0.5) * r.height * 0.3).toFixed(1)}px`; }, () => (b.style.translate = ''));
 }
 
 /* ---------- "Your music" in a few of the 132 languages ---------- */

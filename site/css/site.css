@@ -471,8 +471,8 @@ input[type=range] { accent-color: var(--accent); }
 
 /* ---------- changelog ---------- */
 .log { display: grid; gap: 10px; margin-bottom: 30px; position: relative; }
-.log a { display: grid; grid-template-columns: 120px 1fr; gap: 18px; padding: 18px 22px; border-radius: 18px; background: color-mix(in srgb, var(--card) 88%, transparent); border: 1px solid var(--line); transition: border-color .25s, transform .3s var(--spring); }
-.log a:hover { border-color: var(--line-2); transform: translateX(4px); }
+.log a { display: grid; grid-template-columns: 120px 1fr; gap: 18px; padding: 18px 22px; border-radius: 18px; background: color-mix(in srgb, var(--card) 88%, transparent); border: 1px solid var(--line); transition: border-color .25s, background-color .25s; }
+.log a:hover { border-color: var(--line-2); background: var(--card-2); }
 .ver { font: 800 17px/1.4 var(--font-display); display: flex; align-items: center; gap: 8px; }
 .ver em { font: 600 11px/1 var(--font-body); font-style: normal; padding: 4px 8px; border-radius: 999px; background: var(--accent); color: var(--bg); }
 .what { color: var(--mute); }
