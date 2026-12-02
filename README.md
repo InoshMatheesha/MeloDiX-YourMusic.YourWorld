@@ -18,7 +18,10 @@
 
 <p align="center">
   <a href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest">
-    <img src="https://img.shields.io/badge/Download-6750A4?style=for-the-badge&logo=download&logoColor=white" height="40" alt="Download">
+    <img src="https://img.shields.io/badge/Download_for_Windows-6750A4?style=for-the-badge&logo=windows&logoColor=white" height="40" alt="Download for Windows">
+  </a>
+  <a href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest">
+    <img src="https://img.shields.io/badge/Get_it_for_Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" height="40" alt="Get it for Android">
   </a>
   <a href="https://getmelodix.vercel.app">
     <img src="https://img.shields.io/badge/Website-2E9BFF?style=for-the-badge&logo=googlechrome&logoColor=white" height="40" alt="Website">
@@ -28,16 +31,17 @@
 > **This is the Rust / Tauri rewrite of Melodix.** Same UI, same search/streaming
 > backend, now a native Tauri shell instead of Electron - about 150-250 MB RAM in
 > use instead of 600 MB-1 GB, and a ~10 MB installer plus a bundled Node runtime
-> instead of ~150 MB. Windows, plus an Android app (see below). Discord Rich Presence, Google/YouTube
+> instead of ~150 MB. Since **v2.1.9** there is also an **Android app** built from
+> the same code (see [Melodix on Android](#melodix-on-android)). Google/YouTube
 > Music sign-in, the mini player and lyrics overlay windows, and themes/plugins
-> management are being ported - see [BUILD.md](BUILD.md) for the staged roadmap.
-> The in-app updater is fully wired: it checks this repo's releases and installs
-> updates on its own.
+> management are still being ported - see [BUILD.md](BUILD.md) for the staged roadmap. Both apps
+> update themselves from this repo's releases.
 
 <p align="center">
   <a href="#core-features">Features</a> &nbsp;·&nbsp;
   <a href="#built-in-audio-suite">Audio Suite</a> &nbsp;·&nbsp;
   <a href="#material-design-3-expressive-ui">Interface</a> &nbsp;·&nbsp;
+  <a href="#melodix-on-android">Android</a> &nbsp;·&nbsp;
   <a href="#download-and-install">Install</a> &nbsp;·&nbsp;
   <a href="#faq">FAQ</a> &nbsp;·&nbsp;
   <a href="https://getmelodix.vercel.app">Website</a> &nbsp;·&nbsp;
@@ -55,13 +59,13 @@
 
 ## What is Melodix?
 
-Melodix is a desktop music player that brings streaming and local playback into one
-place. Search across YouTube Music, YouTube, SoundCloud, Spotify and Yandex Music,
+Melodix is a music player for Windows and Android that brings streaming and local
+playback into one place. Search across YouTube Music, YouTube, SoundCloud, Spotify and Yandex Music,
 play what you find, build playlists, read synced lyrics, and keep a library of your
-own files - all from a single Material Design 3 window.
+own files - all in one Material Design 3 app.
 
 There is no account, no sign-up, and no telemetry. Your playlists, settings and
-downloads stay on your machine.
+downloads stay on your device.
 
 > **Note on streaming sources.** Melodix searches public catalogues and plays
 > publicly available audio streams. It is a player, not a subscription service, and
@@ -77,20 +81,20 @@ downloads stay on your machine.
 | **Multi-source search** | One search bar over YouTube Music, YouTube, SoundCloud, Spotify and Yandex Music. Pick your default engine in Settings. |
 | **Local library** | Point Melodix at a music folder and it indexes your own files alongside everything else. Albums, artists and a dedicated **My files** tab. |
 | **Home page** | Rows that fill themselves from your listening: *For you* mixes, *Because you listened to…*, *On repeat*, your top artists and artists you might like, plus *New releases*, regional charts and genre shelves. |
-| **Playlists & queue** | Create and delete playlists, and drag tracks to reorder them in playlists, Liked songs and the queue. Right-click any song for **Play next** or **Add to queue**. |
+| **Playlists & queue** | Create and delete playlists, and drag tracks to reorder them in playlists, Liked songs and the queue. Right-click any song (long-press on a phone) for **Play next** or **Add to queue**. |
 | **Import & export** | Import playlists from **Spotify**, **Apple Music**, a plain link, or JSON. Export all playlists to JSON, or your whole profile as a portable `.mdacc` account file. |
 | **Synced lyrics** | Online lyric lookup with auto-scroll, word-by-word highlighting, a **custom lyrics editor**, and auto-translation into your language. |
 | **TV Karaoke mode** | Full-screen karaoke with word highlighting and an optional visualizer behind the words. |
-| **Downloads** | Save tracks as **MP3**, **FLAC** or **M4A**, with a *Trim best part* mode for clips. Choose your own download folder. |
+| **Downloads** | Save tracks as **MP3**, **FLAC** or **M4A**, with a *Trim best part* mode for clips. Downloads keep their cover art and show it in the list and the player. Choose your own download folder. |
 | **Offline library** | Keep downloaded tracks available with no connection at all. |
 | **My Wave** | Recommendations built from what you actually listen to, plus a personal **Wrapped** view with top tracks and artists. |
 | **Mini player** | A compact, always-handy player - press <kbd>P</kbd>. |
-| **Discord Rich Presence** | Show what you are playing on your Discord profile, with an option to include the artist. |
+| **Discord Rich Presence** | Show what you are playing on your Discord profile, with an option to include the artist (Windows). |
 | **Last.fm scrobbling** | Scrobble your listens to Last.fm. |
 | **Sleep timer** | Fade out and stop after a set time. |
-| **Tray & media keys** | Minimize to tray on close, and full media-key support, including a legacy capture mode for Windows. |
+| **Tray & media keys** | Minimize to tray on close, and full media-key support, including a legacy capture mode for Windows. On Android: lock-screen and notification controls. |
 | **Blocklist** | Mute artists and tracks you never want to hear again. |
-| **In-app updates** | Melodix checks for new releases in the background and shows a small **Update available** pill on Home. One click downloads it, installs it quietly and reopens Melodix on the new version. |
+| **In-app updates** | Melodix checks for new releases in the background and shows a small **Update available** pill on Home. One click downloads it, installs it quietly and reopens Melodix on the new version. On Android the update downloads in the app and Android asks you to confirm the install. |
 
 ---
 
@@ -126,6 +130,26 @@ you change:
 - **Accessibility** - reduce motion, a **Performance mode** for lower-end machines, a *No-Hand* cursor mode, interface opacity, and full right-to-left layout support.
 - **132 interface languages** - the UI auto-translates, including RTL languages such as Arabic, Persian, Hebrew and Urdu.
 - **CSS editor** - a built-in editor under **Settings → Advanced** for live-tweaking the interface.
+
+---
+
+## Melodix on Android
+
+The Android app is the same Melodix - the same library, search, lyrics, downloads
+and audio suite - laid out for a phone, with iOS-style glass and motion that runs on
+the GPU.
+
+- **Full-screen player** - tap the mini player or swipe it up; swipe down to close. Synced lyrics, the queue, Like, Download and Audio effects are one tap away.
+- **Mini player** - a ring around the cover shows how far the song has played, with the time beside it.
+- **Volume** - a small gauge shows your phone's media volume and follows the volume buttons; tap it for Android's volume panel.
+- **Lock screen & notification** - cover art, play/pause, skip and a seek bar that stays in step.
+- **Dynamic Island** - a small island at the top shows what's playing and reacts to play, pause and changes.
+- **Your tab bar** - pick up to four tabs between Home and More in **Settings → Theme → Tab bar**; everything else is in **More**.
+- **Hold to reorder** - hold a song in the queue, a playlist or Liked songs and drag it; hold without moving for the song menu.
+- **Follows your phone** - the *System* theme follows Android's light / dark mode, and Settings show only what works on a phone.
+- **Nothing to install** - yt-dlp and ffmpeg are built in, so downloads work straight away and land in `Download/Melodix`.
+
+Requires Android 8.0 or newer. See [Download and install](#download-and-install).
 
 ---
 
@@ -184,8 +208,8 @@ always points at the newest installer, and you can try the visualizers and audio
 
 ### Required tools
 
-Downloading and converting tracks needs **yt-dlp** and **ffmpeg**. You do not have
-to install them by hand:
+Downloading and converting tracks needs **yt-dlp** and **ffmpeg**. The Android app
+has both built in. On Windows you do not have to install them by hand:
 
 > **Settings → Required tools → Install**
 
@@ -200,7 +224,7 @@ app's `bin/` folder.
 | Windows | `%LOCALAPPDATA%\Moodex` |
 | Android | The app's private storage. Downloads go to `Download/Melodix`. |
 
-Change it any time from **Settings -> Storage -> Data location**.
+On Windows, change it any time from **Settings -> Storage -> Data location**.
 
 ---
 
@@ -294,7 +318,9 @@ updates**.
 src-tauri/    Rust shell - window, tray, startup/update settings, the updater
 webroot/      The UI - app.js, audio.js (Web Audio chain), shapes.js, styles.css
 sidecar/      Local backend (Node) - search, streaming, yt-dlp/ffmpeg management
+android/      Android app - Kotlin shell (WebView, Media3 player, updater), phone UI layer in web/
 scripts/      fetch-node.ps1 (bundled Node runtime), sign.ps1 (code signing)
+site/         The website (getmelodix.vercel.app), plain HTML/CSS/JS
 github/       README images
 ```
 
@@ -318,9 +344,19 @@ GitHub releases endpoint for updates - plus Discord and Last.fm if you turn thos
 </details>
 
 <details>
+<summary><b>Is there an Android app? How does it update?</b></summary>
+
+Yes, since v2.1.9. Download the APK from the
+[Releases page](https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest)
+(most phones: `arm64-v8a`; older 32-bit phones: `armeabi-v7a`; `universal` works
+everywhere). Melodix checks for updates when it starts and from **Settings → About**;
+an update installs over the old version and keeps your library.
+</details>
+
+<details>
 <summary><b>Downloads or playback fail.</b></summary>
 
-Almost always missing or outdated tools. Open **Settings → Required tools** and
+On Windows, almost always missing or outdated tools. Open **Settings → Required tools** and
 reinstall **yt-dlp** and **ffmpeg** - yt-dlp in particular needs regular updates as
 sites change. If a specific source is blocked on your network, try the
 **In-app proxy** option in Settings.
@@ -348,7 +384,7 @@ Issues and pull requests are welcome.
 
 1. Open an [issue](https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/issues) first for anything substantial - there are bug report and feature request templates.
 2. Fork, branch, and keep changes focused.
-3. Make sure `npx tauri build` succeeds before opening a PR, and fill in the pull request template.
+3. Make sure `npx tauri build` (and `./gradlew assembleDebug` in `android/`, if you touched it) succeeds before opening a PR, and fill in the pull request template.
 
 ---
 
@@ -377,6 +413,9 @@ Thank you for making it open source. 💜
 ### Built with
 
 - [Tauri](https://tauri.app/) - the Rust desktop shell, on top of Windows' own WebView2
+- [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) - the Node backend on Android
+- [AndroidX Media3](https://developer.android.com/media/media3) - Android playback controls and the media notification
+- [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) - Python and ffmpeg built for Android
 - [hls.js](https://github.com/video-dev/hls.js) - adaptive streaming
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/) - media fetching and conversion
 - [Material Design 3](https://m3.material.io/) - the design language
