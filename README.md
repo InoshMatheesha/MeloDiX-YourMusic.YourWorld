@@ -12,12 +12,16 @@
   <b>Your Music. Your World.</b><br>
   A free, open-source music player for YouTube Music, SoundCloud, and local files,<br>
   for Windows or in the browser on any phone, tablet or computer.<br>
-  Built with Material Design 3, no tracking, and no account needed.
+  Built with Material Design 3, no tracking, and no account needed.<br>
+  <a href="https://getmelodix.vercel.app"><b>getmelodix.vercel.app</b></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest">
     <img src="https://img.shields.io/badge/Download-6750A4?style=for-the-badge&logo=download&logoColor=white" height="40" alt="Download">
+  </a>
+  <a href="https://getmelodix.vercel.app">
+    <img src="https://img.shields.io/badge/Website-2E9BFF?style=for-the-badge&logo=googlechrome&logoColor=white" height="40" alt="Website">
   </a>
 </p>
 
@@ -36,6 +40,7 @@
   <a href="#material-design-3-expressive-ui">Interface</a> &nbsp;·&nbsp;
   <a href="#download-and-install">Install</a> &nbsp;·&nbsp;
   <a href="#faq">FAQ</a> &nbsp;·&nbsp;
+  <a href="https://getmelodix.vercel.app">Website</a> &nbsp;·&nbsp;
   <a href="#build-from-source">Build</a>
 </p>
 
@@ -101,7 +106,7 @@ any external tools.
 - **Crossfade** - smooth transitions between tracks.
 - **Volume gain** - push past 100% when a track is mastered quietly.
 - **Audio output device** - send playback to a specific output.
-- **Live visualizer** - pick from `bars`, `liquid`, `mirror`, `peaks`, `LED`, `neon`, `aurora` and `orbit`. Opacity, sensitivity and smoothness for the playbar and karaoke visualizers live together under **Settings → Tracks → Visualizer & cover tuning**.
+- **Live visualizer** - pick from `bars`, `liquid`, `mirror`, `peaks`, `LED`, `neon`, `aurora` and `orbit`. Each band of the music moves on its own (bass, vocals, highs), bars jump with the beat and settle smoothly, and colours come from your theme. Under **Settings → Tracks → Visualizer & cover tuning** you can set opacity, sensitivity and smoothness, plus the playbar visualizer's **height**, **gap**, **number of bars** and **colours** (*Gradient*, *Solid* or *Rainbow*).
 
 ---
 
@@ -156,7 +161,9 @@ you change:
 ## Download and install
 
 Grab the latest build from the
-**[Releases page](https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest)**.
+**[Releases page](https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest)**,
+or from the website: **[getmelodix.vercel.app](https://getmelodix.vercel.app)**. Its download button
+always points at the newest installer, and you can try the visualizers and audio suite right on the page.
 
 | Platform | File | Notes |
 | :-- | :-- | :-- |
@@ -353,6 +360,7 @@ Thank you for making it open source. 💜
 <p align="center">
   <img src="github/readme/logo.png" width="64" alt="Melodix"><br>
   <b>Melodix</b> - Your Music. Your World.<br>
+  <a href="https://getmelodix.vercel.app">getmelodix.vercel.app</a><br>
   <sub>Made with 💜 by <a href="https://github.com/InoshMatheesha">Inosh Matheesha</a> · based on <a href="https://github.com/rootscripts/riff">Riff</a> by rootscripts</sub>
 </p>
 
