@@ -1,0 +1,10 @@
+# Gradle / Android Studio
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.cxx/
+.kotlin/
+# Downloaded native runtimes (fetched and checksum-verified by the build)
+.deps/

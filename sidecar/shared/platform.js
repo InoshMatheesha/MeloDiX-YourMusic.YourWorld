@@ -3,6 +3,11 @@ const os = require('os');
 const path = require('path');
 
 const IS_WIN = process.platform === 'win32';
+// The Android app runs this server inside the app process (nodejs-mobile).
+// The app passes its folders and the bundled tools in MOODEX_* variables:
+// MOODEX_DATA_DIR, MOODEX_PYTHON (the Python interpreter yt-dlp runs on),
+// MOODEX_FFMPEG and MOODEX_YTDLP_CACHE.
+const IS_ANDROID = process.platform === 'android';
 
 // Matches the Rust shell: %LOCALAPPDATA%\Melodix\Data.
 const DEFAULT_DATA_DIR = IS_WIN
@@ -147,8 +152,20 @@ function findInPath(name, env = process.env, platform = process.platform) {
 
 const binaryCache = {};
 
+// Android: yt-dlp is the platform-independent zipapp, run by the bundled
+// Python, so the file only has to exist (app storage is not executable).
+function resolveAndroidYtDlp() {
+  if (!process.env.MOODEX_PYTHON || !isExecutableFile(process.env.MOODEX_PYTHON)) return null;
+  const script = process.env.MOODEX_YTDLP || path.join(BIN_DIR, 'yt-dlp');
+  try { return fs.statSync(script).isFile() ? script : null; } catch (e) { return null; }
+}
+
 function resolveBinary(name) {
   if (name in binaryCache) return binaryCache[name];
+  if (IS_ANDROID && name === 'yt-dlp') {
+    binaryCache[name] = resolveAndroidYtDlp();
+    return binaryCache[name];
+  }
   const exe = IS_WIN ? `${name}.exe` : name;
   const envKey = `MOODEX_${name.replace(/[^a-z0-9]/gi, '').toUpperCase()}`;
   const candidates = [
@@ -172,6 +189,14 @@ function ytDlpCommand(args) {
     throw new Error('yt-dlp not found. Put yt-dlp and ffmpeg into the bin folder next to the app, or add them to PATH.');
   }
   const ffmpeg = resolveBinary('ffmpeg');
+  if (IS_ANDROID) {
+    // The ffmpeg binary is named libffmpeg.so (Android only runs programs
+    // shipped as native libraries), so point yt-dlp at the file itself.
+    const extra = [bin];
+    if (ffmpeg) extra.push('--ffmpeg-location', ffmpeg);
+    if (process.env.MOODEX_YTDLP_CACHE) extra.push('--cache-dir', process.env.MOODEX_YTDLP_CACHE);
+    return { bin: process.env.MOODEX_PYTHON, args: extra.concat(args) };
+  }
   const extra = ffmpeg && !findInPath('ffmpeg') ? ['--ffmpeg-location', path.dirname(ffmpeg)] : [];
   return { bin, args: extra.concat(args) };
 }
@@ -182,7 +207,7 @@ function clearBinaryCache() {
 
 module.exports = {
   clearBinaryCache,
-  IS_WIN, DATA_DIR, DEFAULT_DATA_DIR, CONFIG_PATH, BIN_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH,
+  IS_WIN, IS_ANDROID, DATA_DIR, DEFAULT_DATA_DIR, CONFIG_PATH, BIN_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH,
   LIBRARY_DIR, LIBRARY_PATH, STARTUP_PATH,
   findInPath, resolveBinary, ytDlpCommand,
   tutorialDone, markTutorialDone,

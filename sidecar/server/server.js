@@ -45,7 +45,7 @@ const net = require('net');
 try { dns.setDefaultResultOrder('ipv4first'); } catch (e) {}
 
 const PORT = 38472;
-const { DATA_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH, LIBRARY_DIR, LIBRARY_PATH, ytDlpCommand, resolveDownloadDir, resolveBinary, readStartupConfig, writeStartupConfig } = require('../shared/platform');
+const { DATA_DIR, CACHE_DIR, CUSTOM_LYRICS_DIR, LYRICS_DIR, THUMBNAILS_DIR, METADATA_PATH, LIBRARY_DIR, LIBRARY_PATH, ytDlpCommand, resolveDownloadDir, resolveBinary, readStartupConfig, writeStartupConfig, IS_ANDROID } = require('../shared/platform');
 
 // ---------------------------------------------------------------------------
 // Auto-caching
@@ -1885,7 +1885,12 @@ function hasYtDlp() {
   return _hasYtDlp;
 }
 
+// On Android yt-dlp runs as a Python script on a phone CPU: a cold start
+// takes a few seconds more than the desktop's packed binary.
+const YTDLP_TIME_SCALE = IS_ANDROID ? 2 : 1;
+
 function executeYtDlp(args, timeoutMs = 15000, opts = {}) {
+  if (timeoutMs > 0) timeoutMs = Math.round(timeoutMs * YTDLP_TIME_SCALE);
   return new Promise((resolve, reject) => {
     const cleanEnv = Object.assign({}, process.env);
     let finalArgs = Array.isArray(args) ? [...args] : [];
@@ -4286,6 +4291,125 @@ async function handleLibraryFile(req, res, trackId) {
   }
 }
 
+// Downloads carry their cover (ID3 APIC, written when the file is encoded)
+// and their length in the file itself. Only the tag and the first audio frame
+// are read, never the whole file; results are kept per name+size+mtime.
+const downloadTagCache = new Map();
+async function readDownloadTags(filePath, stat) {
+  const key = filePath + '|' + stat.size + '|' + stat.mtimeMs;
+  const hit = downloadTagCache.get(key);
+  if (hit) return hit;
+  const out = { cover: null, duration: 0 };
+  let fh = null;
+  try {
+    fh = await fs.promises.open(filePath, 'r');
+    const head = Buffer.alloc(10);
+    await fh.read(head, 0, 10, 0);
+    let audioStart = 0;
+    if (head.toString('latin1', 0, 3) === 'ID3') {
+      const ver = head[3];
+      const tagSize = ((head[6] & 127) << 21) | ((head[7] & 127) << 14) | ((head[8] & 127) << 7) | (head[9] & 127);
+      audioStart = 10 + tagSize + ((head[5] & 0x10) ? 10 : 0);
+      if (tagSize > 0 && tagSize < 16 * 1024 * 1024 && (ver === 3 || ver === 4)) {
+        const tag = Buffer.alloc(tagSize);
+        await fh.read(tag, 0, tagSize, 10);
+        let i = 0;
+        while (i + 10 <= tag.length) {
+          const id = tag.toString('latin1', i, i + 4);
+          if (!/^[A-Z0-9]{4}$/.test(id)) break;
+          const size = ver === 4
+            ? ((tag[i + 4] & 127) << 21) | ((tag[i + 5] & 127) << 14) | ((tag[i + 6] & 127) << 7) | (tag[i + 7] & 127)
+            : tag.readUInt32BE(i + 4);
+          const body = i + 10;
+          if (size <= 0 || body + size > tag.length) break;
+          if (id === 'APIC' && !out.cover) {
+            // encoding, mime\0, picture type, description\0 (\0\0 in UTF-16), data
+            const enc = tag[body];
+            let p = body + 1;
+            const mimeEnd = tag.indexOf(0, p);
+            if (mimeEnd > 0 && mimeEnd < body + size) {
+              const mime = tag.toString('latin1', p, mimeEnd) || 'image/jpeg';
+              p = mimeEnd + 2; // past the \0 and the picture type
+              if (enc === 1 || enc === 2) {
+                while (p + 1 < body + size && !(tag[p] === 0 && tag[p + 1] === 0)) p += 2;
+                p += 2;
+              } else {
+                while (p < body + size && tag[p] !== 0) p++;
+                p += 1;
+              }
+              if (p < body + size) {
+                out.cover = { offset: 10 + p, length: body + size - p, mime: /^image\//.test(mime) ? mime : 'image/' + mime.replace(/[^a-z]/gi, '').toLowerCase() };
+              }
+            }
+          }
+          i = body + size;
+        }
+      }
+    }
+    // Length: the Xing/Info frame count when the encoder wrote one, otherwise
+    // the size at the first frame's bitrate (the encoder writes constant bitrate).
+    if (path.extname(filePath).toLowerCase() === '.mp3') {
+      const fr = Buffer.alloc(200);
+      const { bytesRead } = await fh.read(fr, 0, 200, audioStart);
+      let j = 0;
+      while (j + 4 <= bytesRead && !(fr[j] === 0xff && (fr[j + 1] & 0xe0) === 0xe0)) j++;
+      if (j + 4 <= bytesRead) {
+        const v = (fr[j + 1] >> 3) & 3;           // 3 = MPEG1, 2 = MPEG2, 0 = MPEG2.5
+        const brIdx = (fr[j + 2] >> 4) & 15;
+        const srIdx = (fr[j + 2] >> 2) & 3;
+        const mono = ((fr[j + 3] >> 6) & 3) === 3;
+        const rates = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] }[v];
+        const brs = v === 3
+          ? [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+          : [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+        const sr = rates && rates[srIdx];
+        const spf = v === 3 ? 1152 : 576;
+        if (sr) {
+          const side = v === 3 ? (mono ? 17 : 32) : (mono ? 9 : 17);
+          const x = j + 4 + side;
+          const tagName = x + 8 <= bytesRead ? fr.toString('latin1', x, x + 4) : '';
+          if ((tagName === 'Xing' || tagName === 'Info') && (fr.readUInt32BE(x + 4) & 1)) {
+            out.duration = Math.round(fr.readUInt32BE(x + 8) * spf / sr);
+          } else if (brs[brIdx]) {
+            out.duration = Math.round((stat.size - audioStart) * 8 / (brs[brIdx] * 1000));
+          }
+        }
+      }
+    }
+  } catch (e) {
+  } finally {
+    if (fh) { try { await fh.close(); } catch (e) {} }
+  }
+  if (downloadTagCache.size > 2000) downloadTagCache.clear();
+  downloadTagCache.set(key, out);
+  return out;
+}
+
+// The cover embedded in a downloaded file, for the list and the player.
+async function handleDownloadedCover(req, res, name) {
+  const safeName = path.basename(String(name || ''));
+  const dir = getDownloadsDir();
+  const filePath = path.join(dir, safeName);
+  if (!safeName || !AUDIO_EXTENSIONS.has(path.extname(safeName).toLowerCase()) || path.dirname(filePath) !== dir) {
+    res.writeHead(404);
+    return res.end();
+  }
+  try {
+    const stat = await fs.promises.stat(filePath);
+    const tags = await readDownloadTags(filePath, stat);
+    if (!tags.cover) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, {
+      'Content-Type': tags.cover.mime,
+      'Content-Length': tags.cover.length,
+      'Cache-Control': 'public, max-age=86400'
+    });
+    return streamFileToResponse(fs.createReadStream(filePath, { start: tags.cover.offset, end: tags.cover.offset + tags.cover.length - 1 }), res);
+  } catch (e) {
+    res.writeHead(404);
+    return res.end();
+  }
+}
+
 async function handleDownloadedTrack(req, res, name) {
   const safeName = path.basename(String(name || ''));
   const ext = path.extname(safeName).toLowerCase();
@@ -4569,6 +4693,8 @@ async function handleAudioProxy(req, res, targetUrl, retried = false) {
 }
 
 function defaultDownloadsDir() {
+  // Android passes the public Download/Melodix folder.
+  if (process.env.MOODEX_DOWNLOADS_DIR) return process.env.MOODEX_DOWNLOADS_DIR;
   try { return require('electron').app.getPath('downloads'); } catch (e) { return path.join(os.homedir(), 'Downloads'); }
 }
 
@@ -8432,6 +8558,7 @@ const WEB_ROUTE_OVERRIDES = {
   '/api/encode': [501, WEB_UNAVAILABLE],
   '/api/local-track': [404, WEB_UNAVAILABLE],
   '/api/downloaded-track': [404, WEB_UNAVAILABLE],
+  '/api/downloaded-cover': [404, WEB_UNAVAILABLE],
   '/api/library-file': [404, WEB_UNAVAILABLE],
   '/api/local-thumbnail': [404, WEB_UNAVAILABLE],
   '/api/downloads': [200, { success: true, tracks: [], totalBytes: 0, dir: '' }],
@@ -9043,6 +9170,10 @@ async function routeRequest(req, res) {
     return handleDownloadedTrack(req, res, name);
   }
 
+  if (parsedUrl.pathname === '/api/downloaded-cover') {
+    return handleDownloadedCover(req, res, parsedUrl.query.name || '');
+  }
+
   // Melodix account files (.mdacc): "RFAC" + 12-byte IV + 16-byte GCM tag +
   // AES-256-GCM(deflateRaw(JSON)). Same format and key as the Electron app,
   // so exports from older versions import here and the other way round.
@@ -9164,10 +9295,13 @@ async function routeRequest(req, res) {
         const artist = dash > 0 ? base.slice(0, dash).trim() : '';
         const title = dash > 0 ? base.slice(dash + 3).trim() : base.trim();
 
+        const tags = await readDownloadTags(path.join(dir, entry.name), stat);
         tracks.push({
           id: 'dl:' + entry.name,
           title: title || entry.name,
           artist: artist || 'Unknown artist',
+          duration: tags.duration || 0,
+          thumbnail: tags.cover ? `http://127.0.0.1:${PORT}/api/downloaded-cover?name=${encodeURIComponent(entry.name)}&v=${Math.round(stat.mtimeMs)}` : '',
           platform: 'local',
           isDownload: true,
           fileName: entry.name,

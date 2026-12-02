@@ -1,6 +1,6 @@
 [package]
 name = "melodix"
-version = "2.1.8"
+version = "2.1.9"
 description = "Melodix - Your Music. Your World."
 authors = ["Inosh Matheesha"]
 edition = "2021"

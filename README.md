@@ -11,7 +11,7 @@
 <p align="center">
   <b>Your Music. Your World.</b><br>
   A free, open-source music player for YouTube Music, SoundCloud, and local files,<br>
-  for Windows or in the browser on any phone, tablet or computer.<br>
+  for Windows and Android, or in the browser on any phone, tablet or computer.<br>
   Built with Material Design 3, no tracking, and no account needed.<br>
   <a href="https://getmelodix.vercel.app"><b>getmelodix.vercel.app</b></a>
 </p>
@@ -28,7 +28,7 @@
 > **This is the Rust / Tauri rewrite of Melodix.** Same UI, same search/streaming
 > backend, now a native Tauri shell instead of Electron - about 150-250 MB RAM in
 > use instead of 600 MB-1 GB, and a ~10 MB installer plus a bundled Node runtime
-> instead of ~150 MB. Windows only for now. Discord Rich Presence, Google/YouTube
+> instead of ~150 MB. Windows, plus an Android app (see below). Discord Rich Presence, Google/YouTube
 > Music sign-in, the mini player and lyrics overlay windows, and themes/plugins
 > management are being ported - see [BUILD.md](BUILD.md) for the staged roadmap.
 > The in-app updater is fully wired: it checks this repo's releases and installs
@@ -168,6 +168,13 @@ always points at the newest installer, and you can try the visualizers and audio
 | Platform | File | Notes |
 | :-- | :-- | :-- |
 | **Windows** (x64) | `Melodix_<version>_x64-setup.exe` | One-click installer. Your data is kept if you reinstall or update. |
+| **Android** 8.0+ | `Melodix-<version>-arm64-v8a.apk` | Almost every phone made since 2017. Older 32-bit phones: `armeabi-v7a`. Not sure? `universal` works everywhere (bigger). |
+
+> **Android:** open the APK on your phone and allow your browser or file manager
+> to install apps when Android asks. Updates come from inside the app
+> (**Settings → About → Check for updates**, and on their own at start-up). Every
+> version is signed with the same key, so an update installs over the old one
+> and keeps your library. yt-dlp and ffmpeg are built into the Android app.
 
 > **"Windows protected your PC"?** Melodix is signed by its publisher **MoOdY69**,
 > but with a self-signed certificate, which SmartScreen does not know yet. Click
@@ -191,6 +198,7 @@ app's `bin/` folder.
 | OS | Location |
 | :-- | :-- |
 | Windows | `%LOCALAPPDATA%\Moodex` |
+| Android | The app's private storage. Downloads go to `Download/Melodix`. |
 
 Change it any time from **Settings -> Storage -> Data location**.
 
@@ -245,6 +253,19 @@ npx tauri dev      # run from source
 npx tauri build    # release build + NSIS installer (signed when a certificate is set up)
 ```
 
+The Android app is in [`android/`](android): the same web UI and Node backend in
+an Android WebView, with a native Media3 player and notification. It needs
+Android Studio's JDK and SDK:
+
+```bash
+cd android
+./gradlew assembleRelease   # per-ABI and universal APKs in app/build/outputs/apk/release/
+```
+
+Release APKs are signed with the key named in `signing/android.properties`
+(git-ignored). Keep that keystore safe: Android only installs an update signed
+with the same key.
+
 See [BUILD.md](BUILD.md) for the full architecture notes and the staged roadmap
 of what still needs porting from the Electron build.
 
@@ -253,8 +274,13 @@ of what still needs porting from the Electron build.
 ```powershell
 npx tauri build
 gh release create v<version> --latest --title "Melodix v<version>" --notes "..." `
-  src-tauri/target/release/bundle/nsis/Melodix_<version>_x64-setup.exe
+  src-tauri/target/release/bundle/nsis/Melodix_<version>_x64-setup.exe `
+  Melodix-<version>-arm64-v8a.apk Melodix-<version>-armeabi-v7a.apk `
+  Melodix-<version>-x86_64.apk Melodix-<version>-universal.apk
 ```
+
+The Android app looks at the same releases: it picks the APK whose name has the
+phone's CPU type (`arm64-v8a`, `armeabi-v7a`, `x86_64`) or `universal`.
 
 Signing and the full checklist are in [BUILD.md](BUILD.md#code-signing).
 

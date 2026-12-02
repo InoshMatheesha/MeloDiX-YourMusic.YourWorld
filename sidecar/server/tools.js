@@ -4,7 +4,7 @@ const path = require('path');
 const https = require('https');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
-const { IS_WIN, BIN_DIR, resolveBinary, clearBinaryCache } = require('../shared/platform');
+const { IS_WIN, IS_ANDROID, BIN_DIR, resolveBinary, ytDlpCommand, clearBinaryCache } = require('../shared/platform');
 const logger = require('../shared/logger');
 
 const state = { status: 'idle', tool: '', percent: 0, error: '' };
@@ -12,12 +12,15 @@ const STAMP = path.join(BIN_DIR, '.ytdlp-update-stamp');
 
 function ytDlpAsset() {
   const a = process.arch;
+  // Android runs the platform-independent zipapp on the bundled Python.
+  if (IS_ANDROID) return 'yt-dlp';
   if (IS_WIN) return a === 'arm64' ? 'yt-dlp_arm64.exe' : a === 'ia32' ? 'yt-dlp_x86.exe' : 'yt-dlp.exe';
   if (process.platform === 'darwin') return 'yt-dlp_macos';
   return a === 'arm64' ? 'yt-dlp_linux_aarch64' : 'yt-dlp_linux';
 }
 
 function ffmpegAsset() {
+  if (IS_ANDROID) return null; // bundled with the app
   const a = process.arch === 'arm64' ? 'arm64' : '64';
   if (IS_WIN) return { name: `ffmpeg-master-latest-win${a}-gpl.zip` };
   if (process.platform === 'linux') return { name: `ffmpeg-master-latest-linux${a}-gpl.tar.xz` };
@@ -155,7 +158,7 @@ async function installYtDlp() {
   const tmp = `${target}.download`;
   const got = await downloadFile(`${base}/${asset}`, tmp);
   if (got !== want) { fs.rmSync(tmp, { force: true }); throw new Error('yt-dlp checksum mismatch'); }
-  if (!IS_WIN) fs.chmodSync(tmp, 0o755);
+  if (!IS_WIN && !IS_ANDROID) fs.chmodSync(tmp, 0o755);
   fs.renameSync(tmp, target);
 }
 
@@ -240,7 +243,7 @@ async function ensureTools() {
   state.error = '';
   try {
     if (!resolveBinary('yt-dlp')) { state.tool = 'yt-dlp'; state.percent = 0; await installYtDlp(); clearBinaryCache(); }
-    if (!resolveBinary('ffmpeg')) {
+    if (!resolveBinary('ffmpeg') && !IS_ANDROID) {
       state.tool = 'ffmpeg';
       state.percent = 0;
       try {
@@ -267,7 +270,12 @@ async function updateYtDlpIfManaged() {
     if (Date.now() - last < 24 * 3600 * 1000) return false;
   } catch (e) {}
   try {
-    await run(bin, ['-U'], 120000);
+    if (IS_ANDROID) {
+      const cmd = ytDlpCommand(['-U']);
+      await run(cmd.bin, cmd.args, 120000);
+    } else {
+      await run(bin, ['-U'], 120000);
+    }
     fs.writeFileSync(STAMP, String(Date.now()));
     return true;
   } catch (e) {

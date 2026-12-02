@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="melodix_bg">#FF0B0B0F</color>
+    <!-- The logo tile's blue (the middle of its gradient): the launch screen. -->
+    <color name="melodix_logo">#FF2161B8</color>
+</resources>

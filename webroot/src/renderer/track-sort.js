@@ -76,6 +76,14 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
   // padding, so auto-scroll stops at the first/last rendered row.
   let minScroll = 0;
   let maxScroll = Infinity;
+  // Touch: a hold lifts the row (moving first is a scroll, not a drag); the
+  // lifted row follows the finger without the list scrolling under it, and
+  // the long-press menu waits until the finger lets go without moving.
+  let isTouch = false;
+  let pressX = 0;
+  let pressY = 0;
+  const TOUCH_HOLD_MS = 320;
+  const TOUCH_SLOP = 10;
 
   const isPageScroller = (el) => el === document.scrollingElement || el === document.documentElement || el === document.body;
   const viewportRect = (el) => (isPageScroller(el)
@@ -87,6 +95,18 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
     const n = row ? parseInt(row.dataset.trackIndex, 10) : NaN;
     return Number.isNaN(n) ? fallback : n;
   };
+
+  // While a row is held, the page does not scroll and Android's long-press
+  // menu does not open (it is opened on release instead, see onPointerUp).
+  window.addEventListener('touchmove', (e) => {
+    if (isDragging && isTouch) e.preventDefault();
+  }, { passive: false });
+  window.addEventListener('contextmenu', (e) => {
+    if (draggedItem && isTouch && !e.mxFromSort) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
 
   window.addEventListener('click', (e) => {
     if (suppressClick) {
@@ -203,6 +223,9 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
     container.dataset.isDraggingTrack = '1';
     container.style.userSelect = 'none';
     draggedItem.classList.add('is-dragging');
+    if (isTouch) {
+      try { if (window.electronAPI && window.electronAPI.haptic) window.electronAPI.haptic('tick'); } catch (_) {}
+    }
 
     try {
       if (activePointerId !== null && draggedItem.setPointerCapture) {
@@ -252,13 +275,16 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
     draggedItem = item;
     startX = e.clientX;
     startY = e.clientY;
+    pressX = e.clientX;
+    pressY = e.clientY;
     lastClientY = e.clientY;
     activePointerId = e.pointerId;
     isDragging = false;
+    isTouch = e.pointerType === 'touch';
 
     pressTimer = setTimeout(() => {
       startDrag();
-    }, 250);
+    }, isTouch ? TOUCH_HOLD_MS : 250);
 
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
@@ -271,6 +297,11 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
 
     if (!isDragging) {
       const dist = Math.hypot(e.clientX - startX, e.clientY - startY);
+      if (isTouch) {
+        // Moved before the hold: the finger is scrolling the list.
+        if (dist > TOUCH_SLOP) onPointerUp();
+        return;
+      }
       if (dist > 7) {
         clearTimeout(pressTimer);
         startDrag();
@@ -307,7 +338,24 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
       }
     } catch (_) {}
 
+    // Touch: held and let go without moving. That is a long-press, so open
+    // the row's menu now (it was held back while the row was lifted).
+    if (isDragging && isTouch && fromIdx === toIdx && Math.abs(lastClientY - startY) < TOUCH_SLOP) {
+      item.classList.remove('is-dragging');
+      item.style.removeProperty('transform');
+      item.style.transition = '';
+      container.style.userSelect = '';
+      container._isDraggingReorder = false;
+      isDragging = false;
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: pressX, clientY: pressY, button: 2 });
+      ev.mxFromSort = true;
+      item.dispatchEvent(ev);
+      setTimeout(() => { suppressClick = false; }, 80);
+      return;
+    }
+
     if (isDragging) {
+      isDragging = false; // the drop below only animates; scrolling is free again
       const isPerf = typeof document !== 'undefined' && document.body && document.body.classList.contains('perf');
       let targetSlotDy = 0;
       if (toIdx >= 0 && toIdx < itemMetrics.length && toIdx !== fromIdx) {

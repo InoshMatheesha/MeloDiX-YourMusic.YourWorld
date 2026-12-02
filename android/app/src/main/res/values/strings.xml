@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Melodix</string>
+    <string name="folder_not_writable">Melodix can\'t save songs in that folder. Choose a folder inside Download or Music.</string>
+</resources>

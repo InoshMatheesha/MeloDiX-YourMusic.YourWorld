@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status bar / notification icon: the Melodix "M" with its waveform bars
+     (the launcher glyph, 1024 grid), white on transparent as Android wants. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.028947"
+        android:scaleY="0.028947"
+        android:translateX="-2.821"
+        android:translateY="-2.647">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M132,400h44v200h-44z M200,330h44v340h-44z M780,330h44v340h-44z M848,400h44v200h-44z M254,688L254,324L346,324L512,443L678,324L770,324L770,688L678,688L678,488L512,607L346,488L346,688Z" />
+    </group>
+</vector>
