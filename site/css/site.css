@@ -264,7 +264,9 @@ kbd { display: inline-grid; place-items: center; min-width: 30px; height: 30px; 
 .ss-res .t b { font-weight: 600; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ss-res .t small { color: var(--mute); font-size: 13px; }
 .ss-res .tag { font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) 13%, transparent); white-space: nowrap; }
-.ss-res .d { color: var(--mute); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.ss-res .d { justify-self: end; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--mute); border: 1px solid var(--line-2); }
+.ss-res .d .i { width: 14px; height: 14px; margin-left: 2px; }
+.ss-res li:first-child .d { background: var(--play-bg); color: var(--play-ink); border-color: transparent; }
 @media (max-width: 640px) {
   .ss-res li { grid-template-columns: 40px 1fr auto; } .ss-res .d { display: none; } .ss-res .cv { width: 40px; height: 40px; }
   .src { font-size: 13px; padding: 8px 12px; } .ss-all { display: none; } .cap { white-space: normal; } .caps { height: 96px; }

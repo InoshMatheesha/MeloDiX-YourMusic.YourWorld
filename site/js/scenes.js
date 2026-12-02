@@ -38,7 +38,7 @@ export function searchScene() {
   if (!el) return;
   const stage = $('#ss-stage'), box = $('.ss-box', el), q = $('#ss-q'), note = $('.ss-note', el);
   const caps = $$('.cap', el), srcs = $$('.src', el), list = $('.ss-res', el), rows = $$('li', list);
-  const QUERY = 'late night drive';
+  const QUERY = 'dreamy indie';
   let geo = { cx: 0, by: 0, rx: 300, ry: 140 };
   let lastP = -1, lastCap = -1, lastN = -1;
   return scene({
