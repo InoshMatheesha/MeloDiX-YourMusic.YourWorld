@@ -3024,135 +3024,257 @@ document.addEventListener('DOMContentLoaded', async () => {
     return currentVizStyle !== 'bars';
   }
 
-  function vizSmoothPath(ctx, pts) {
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 0; i < pts.length - 1; i++) {
-      const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+  // Smooth curve through interleaved x,y pairs (buf[0..count*2)).
+  function vizSmoothPath(ctx, buf, count) {
+    ctx.moveTo(buf[0], buf[1]);
+    for (let i = 0; i < count - 1; i++) {
+      const i0 = Math.max(0, i - 1) * 2, i1 = i * 2, i2 = (i + 1) * 2, i3 = Math.min(count - 1, i + 2) * 2;
       const t = 0.18;
-      ctx.bezierCurveTo(p1.x + (p2.x - p0.x) * t, p1.y + (p2.y - p0.y) * t, p2.x - (p3.x - p1.x) * t, p2.y - (p3.y - p1.y) * t, p2.x, p2.y);
+      ctx.bezierCurveTo(
+        buf[i1] + (buf[i2] - buf[i0]) * t, buf[i1 + 1] + (buf[i2 + 1] - buf[i0 + 1]) * t,
+        buf[i2] - (buf[i3] - buf[i1]) * t, buf[i2 + 1] - (buf[i3 + 1] - buf[i1 + 1]) * t,
+        buf[i2], buf[i2 + 1]);
     }
   }
 
-  // Draws one frame of the playbar visualizer. `heights` is the symmetric
-  // spectrum (pixels, 0..h) the bars style has always used.
+  // Three related colours from the theme colour (deeper, itself, lighter and
+  // hue-shifted) so the visualizer has depth instead of one flat fill. A
+  // white/grey input stays monochrome. Cached per colour string.
+  const vizPalCache = new Map();
+  function vizPalette(color) {
+    const key = color || '#ffffff';
+    let p = vizPalCache.get(key);
+    if (p) return p;
+    let r = 255, g = 255, b = 255, m;
+    const s = String(key).trim();
+    if ((m = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i))) {
+      let hx = m[1];
+      if (hx.length === 3) hx = hx[0] + hx[0] + hx[1] + hx[1] + hx[2] + hx[2];
+      r = parseInt(hx.slice(0, 2), 16); g = parseInt(hx.slice(2, 4), 16); b = parseInt(hx.slice(4, 6), 16);
+    } else if ((m = s.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/i))) {
+      r = +m[1]; g = +m[2]; b = +m[3];
+    }
+    const rn = r / 255, gn = g / 255, bn = b / 255;
+    const mx = Math.max(rn, gn, bn), mn = Math.min(rn, gn, bn), l = (mx + mn) / 2, d = mx - mn;
+    const sat = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+    let hue = 0;
+    if (d) hue = mx === rn ? 60 * (((gn - bn) / d) % 6) : mx === gn ? 60 * ((bn - rn) / d + 2) : 60 * ((rn - gn) / d + 4);
+    if (hue < 0) hue += 360;
+    const hsl = (hh, ss, ll, a) => `hsla(${((hh % 360) + 360) % 360},${Math.round(ss * 100)}%,${Math.round(ll * 100)}%,${a})`;
+    if (sat < 0.12) {
+      p = { mono: true, c: ['rgba(255,255,255,0.6)', 'rgba(255,255,255,0.9)', '#ffffff'], cap: '#ffffff', dim: 'rgba(255,255,255,0.08)', hot: '#ffffff', fade: 'rgba(255,255,255,0)', inner: 'rgba(255,255,255,0.22)' };
+    } else {
+      const ss = Math.max(0.55, sat), ll = Math.min(0.66, Math.max(0.5, l));
+      p = {
+        mono: false,
+        c: [hsl(hue - 34, ss, ll - 0.06, 1), hsl(hue, ss, ll, 1), hsl(hue + 42, ss, Math.min(0.78, ll + 0.12), 1)],
+        cap: hsl(hue + 20, ss * 0.6, 0.9, 1),
+        dim: hsl(hue, ss * 0.4, 0.7, 0.1),
+        hot: 'rgb(255,92,120)',
+        fade: hsl(hue, ss, ll, 0),
+        inner: 'rgba(255,255,255,0.2)',
+      };
+      p.cA = [hsl(hue - 34, ss, ll - 0.06, 0.85), hsl(hue, ss, ll, 0.7), hsl(hue + 42, ss, Math.min(0.78, ll + 0.12), 0.6)];
+      p.cZ = [hsl(hue - 34, ss, ll - 0.06, 0), hsl(hue, ss, ll, 0), hsl(hue + 42, ss, ll, 0)];
+    }
+    if (p.mono) { p.cA = ['rgba(255,255,255,0.6)', 'rgba(255,255,255,0.45)', 'rgba(255,255,255,0.35)']; p.cZ = ['rgba(255,255,255,0)', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)']; }
+    if (vizPalCache.size > 24) vizPalCache.clear();
+    vizPalCache.set(key, p);
+    return p;
+  }
+
+  // Gradients cost an allocation each, so each canvas keeps its own set and
+  // only rebuilds them when its size or colour changes.
+  function vizGradients(ctx, w, h, color) {
+    const cv = ctx.canvas;
+    const key = w + '|' + h + '|' + color;
+    let G = cv._vizG;
+    if (G && G.key === key) return G;
+    const p = vizPalette(color);
+    // The spectrum is mirrored (bass in the middle), so the colours are too.
+    const across = ctx.createLinearGradient(0, 0, w, 0);
+    across.addColorStop(0, p.c[2]); across.addColorStop(0.28, p.c[0]);
+    across.addColorStop(0.5, p.c[1]);
+    across.addColorStop(0.72, p.c[0]); across.addColorStop(1, p.c[2]);
+    const up = ctx.createLinearGradient(0, h, 0, 0);
+    up.addColorStop(0, p.c[0]); up.addColorStop(0.6, p.c[1]); up.addColorStop(1, p.c[2]);
+    const veils = [0, 1, 2].map((k) => {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, p.cA[k]); g.addColorStop(1, p.cZ[k]);
+      return g;
+    });
+    const under = ctx.createLinearGradient(0, 0, 0, h);
+    under.addColorStop(0, p.mono ? 'rgba(255,255,255,0.25)' : p.cA[1]); under.addColorStop(1, p.fade);
+    G = cv._vizG = { key, p, across, up, veils, under };
+    return G;
+  }
+  function vizBuf(ctx, name, len) {
+    const cv = ctx.canvas;
+    let b = cv[name];
+    if (!b || b.length !== len) b = cv[name] = new Float32Array(len);
+    return b;
+  }
+
+  // Draws one frame of the visualizer. `heights` is the symmetric spectrum
+  // (pixels, 0..h). Same looks as the website's live visualizer.
   function drawVizStyle(ctx, w, h, heights, color, style) {
     const n = heights.length;
     if (!n || w <= 0 || h <= 0) return;
-    ctx.fillStyle = color;
-    if (style === 'liquid') { drawConnectedLiquidWave(ctx, w, h, heights); return; }
+    const G = vizGradients(ctx, w, h, color);
+    const p = G.p;
+    if (style === 'liquid') { ctx.fillStyle = G.across; drawConnectedLiquidWave(ctx, w, h, heights, null, p.inner); return; }
 
-    // Gap scales with the bar width: a fixed 2px all but vanished between the
-    // ~48px bars of a wide playbar, so they looked merged into one block.
-    const gap = Math.max(2, Math.min(8, (w / n) * 0.18));
-    const barW = Math.max(2, (w - gap * (n - 1)) / n);
-    const startX = Math.max(0, (w - (n * barW + gap * (n - 1))) / 2);
-    const clampH = v => Math.max(2, Math.min(h - 2, v));
+    // Each bar sits centred in its slot; past ~8px wide they read as blobs.
+    const slot = w / n;
+    const barW = Math.max(1.2, Math.min(8, slot * 0.62, slot - 1.5));
+    const off = (slot - barW) / 2;
+    const clampH = (v) => Math.max(2, Math.min(h - 1, v));
 
-    if (style === 'mirror') {
-      const mid = h / 2;
+    if (style === 'bars' || style === 'mirror' || style === 'peaks') {
+      const mirror = style === 'mirror', peaks = style === 'peaks';
+      ctx.fillStyle = G.across;
+      if (peaks) ctx.globalAlpha = 0.75;
+      ctx.beginPath();
       for (let i = 0; i < n; i++) {
-        const bh = clampH(heights[i]) * 0.9;
-        ctx.beginPath(); ctx.roundRect(startX + i * (barW + gap), mid - bh / 2, barW, bh, Math.min(barW / 2, 3)); ctx.fill();
+        const bh = mirror ? clampH(heights[i]) * 0.94 : clampH(heights[i]);
+        const y = mirror ? (h - bh) / 2 : h - bh;
+        ctx.roundRect(i * slot + off, y, barW, bh, Math.min(barW / 2, bh / 2));
       }
-      return;
-    }
-
-    if (style === 'peaks') {
-      const c = ctx.canvas;
-      if (!c._vizPeaks || c._vizPeaks.length !== n) c._vizPeaks = new Float32Array(n);
-      const pk = c._vizPeaks;
-      for (let i = 0; i < n; i++) {
-        const bh = clampH(heights[i]);
-        const x = startX + i * (barW + gap);
-        ctx.globalAlpha = 0.55;
-        ctx.beginPath(); ctx.roundRect(x, h - bh, barW, bh, 2); ctx.fill();
-        pk[i] = Math.max(bh, pk[i] - 0.6);           // cap falls slowly
-        ctx.globalAlpha = 1;
-        ctx.fillRect(x, Math.max(0, h - pk[i] - 3), barW, 2);
-      }
+      ctx.fill();
       ctx.globalAlpha = 1;
+      if (peaks) {
+        // Caps are knocked up by the bar, then fall back under gravity.
+        const pk = vizBuf(ctx, '_vizPk', n), pv = vizBuf(ctx, '_vizPv', n);
+        const capH = Math.max(1.5, Math.min(3, h * 0.06)), g = h * 0.0011;
+        ctx.fillStyle = p.cap;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const bh = clampH(heights[i]) + capH + 1;
+          if (bh >= pk[i]) { pk[i] = bh; pv[i] = 0; } else { pv[i] += g; pk[i] = Math.max(bh, pk[i] - pv[i]); }
+          ctx.rect(i * slot + off, Math.max(0, h - pk[i]), barW, capH);
+        }
+        ctx.fill();
+      }
       return;
     }
 
     if (style === 'led') {
-      const cell = 3, cgap = 1.5;
-      for (let i = 0; i < n; i++) {
-        const lit = Math.max(1, Math.round(clampH(heights[i]) / (cell + cgap)));
-        const x = startX + i * (barW + gap);
-        for (let k = 0; k < lit; k++) {
-          ctx.globalAlpha = k === lit - 1 ? 1 : 0.35 + 0.5 * (k / lit);
-          ctx.fillRect(x, h - (k + 1) * (cell + cgap), barW, cell);
+      // A grid of cells: unlit ones stay faintly visible, lit ones run from
+      // deep at the bottom to the bright tone, with a warm top row.
+      const rows = Math.max(4, Math.min(16, Math.round(h / 4)));
+      const rowH = h / rows, cellH = Math.max(1.2, rowH - Math.max(1, rowH * 0.32));
+      const hotFrom = Math.ceil(rows * 0.8), midFrom = Math.ceil(rows * 0.45);
+      const round = cellH >= 4;
+      const fills = [p.dim, p.c[0], p.c[1], p.hot];
+      for (let pass = 0; pass < 4; pass++) {
+        ctx.fillStyle = fills[pass];
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const lit = Math.max(1, Math.round((Math.min(h, heights[i]) / h) * rows));
+          const x = i * slot + off;
+          for (let k = 0; k < rows; k++) {
+            const which = k >= lit ? 0 : k >= hotFrom ? 3 : k >= midFrom ? 2 : 1;
+            if (which !== pass) continue;
+            const y = h - (k + 1) * rowH + (rowH - cellH) / 2;
+            if (round) ctx.roundRect(x, y, barW, cellH, 1.5); else ctx.rect(x, y, barW, cellH);
+          }
         }
+        ctx.fill();
       }
+      return;
+    }
+
+    if (style === 'orbit') {
+      // A ring of rays around an ellipse that fills the strip; the bass lobe
+      // slowly travels round it.
+      const t = performance.now() / 1000;
+      const cx = w / 2, cy = h / 2;
+      const rx = Math.max(4, w / 2 - h * 0.36), ry = Math.max(3, h * 0.2);
+      const maxLen = Math.max(3, h * 0.3);
+      const perim = 2 * Math.PI * Math.sqrt((rx * rx + ry * ry) / 2);
+      const rays = Math.max(36, Math.min(140, Math.round(perim / 9)));
+      const rot = t * 0.35, half = n >> 1;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = G.across;
+      ctx.globalAlpha = 0.35; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
       ctx.globalAlpha = 1;
+      ctx.lineWidth = Math.max(1.2, Math.min(3, (perim / rays) * 0.42));
+      ctx.beginPath();
+      for (let k = 0; k < rays; k++) {
+        const u = k / rays, a = rot + u * Math.PI * 2;
+        const s = 1 - Math.abs(2 * u - 1);                    // 0 at the bass, 1 opposite
+        const idx = Math.min(n - 1, half + Math.floor(s * (half - 1)));
+        const e = Math.min(1, heights[idx] / h);
+        const ca = Math.cos(a), sa = Math.sin(a);
+        let nx = ca / rx, ny = sa / ry;
+        const nl = Math.hypot(nx, ny) || 1; nx /= nl; ny /= nl;
+        const px = cx + rx * ca, py = cy + ry * sa;
+        const len = 0.8 + e * maxLen;
+        ctx.moveTo(px - nx * len * 0.25, py - ny * len * 0.25);
+        ctx.lineTo(px + nx * len, py + ny * len);
+      }
+      ctx.stroke();
+      ctx.restore();
       return;
     }
 
     // Smooth outline through the spectrum, used by neon and aurora.
-    const pts = [];
-    const step = w / (n + 1);
-    for (let i = 0; i < n; i++) pts.push({ x: (i + 1) * step, y: h - clampH(heights[i]) });
-    pts.unshift({ x: 0, y: h - 1 }); pts.push({ x: w, y: h - 1 });
+    const cnt = n + 2;
+    const pts = vizBuf(ctx, '_vizPts', cnt * 2);
+    const sx = w / (n + 1);
+    pts[0] = 0; pts[1] = h - 1;
+    for (let i = 0; i < n; i++) { pts[(i + 1) * 2] = (i + 1) * sx; pts[(i + 1) * 2 + 1] = h - clampH(heights[i]); }
+    pts[(cnt - 1) * 2] = w; pts[(cnt - 1) * 2 + 1] = h - 1;
 
     if (style === 'neon') {
       ctx.save();
-      ctx.beginPath(); vizSmoothPath(ctx, pts); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath();
-      ctx.globalAlpha = 0.14; ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.beginPath(); vizSmoothPath(ctx, pts);
-      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round';
-      ctx.shadowColor = color; ctx.shadowBlur = 10;
+      ctx.fillStyle = G.under;
+      ctx.beginPath(); vizSmoothPath(ctx, pts, cnt); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = G.across; ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.lineWidth = Math.max(1.5, Math.min(2.5, h / 16));
+      ctx.shadowColor = p.c[1]; ctx.shadowBlur = Math.min(14, h * 0.4);
+      ctx.beginPath(); vizSmoothPath(ctx, pts, cnt); ctx.stroke();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 0.7; ctx.strokeStyle = p.cap; ctx.lineWidth = 0.8;
       ctx.stroke();
       ctx.restore();
       return;
     }
 
     if (style === 'aurora') {
-      // Two soft gradient layers drifting against each other.
+      // Three translucent curtains drifting against each other.
       const t = performance.now() / 1000;
-      const layer = (scale, shift, c0, alpha) => {
-        const lp = pts.map((p, i) => ({ x: p.x, y: h - (h - p.y) * scale * (0.85 + 0.15 * Math.sin(t * 1.6 + i * 0.5 + shift)) }));
-        ctx.save();
-        ctx.globalAlpha = alpha * 0.55; ctx.fillStyle = c0;
-        ctx.beginPath(); vizSmoothPath(ctx, lp); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
-        // Bright glowing crest on top of each layer.
-        ctx.globalAlpha = alpha; ctx.strokeStyle = c0; ctx.lineWidth = 1.6;
-        ctx.shadowColor = c0; ctx.shadowBlur = 10;
-        ctx.beginPath(); vizSmoothPath(ctx, lp); ctx.stroke();
-        ctx.restore();
-      };
-      layer(1, 0, color, 0.75);
-      layer(0.7, 2.1, '#5FD0FF', 0.55);
-      layer(0.45, 4.2, '#B07CFF', 0.45);
-      return;
-    }
-
-    if (style === 'orbit') {
-      // Glowing dots riding a line, sized by energy - a light, airy look.
+      const lp = vizBuf(ctx, '_vizLp', cnt * 2);
       ctx.save();
-      ctx.shadowColor = color; ctx.shadowBlur = 8;
-      for (let i = 0; i < n; i += 2) {
-        const e = clampH(heights[i]) / h;
-        const x = startX + i * (barW + gap) + barW / 2;
-        const y = h / 2 + Math.sin(performance.now() / 600 + i * 0.35) * (h * 0.18) * e;
-        ctx.globalAlpha = 0.35 + 0.65 * e;
-        ctx.beginPath(); ctx.arc(x, y, 1.2 + e * 3.2, 0, Math.PI * 2); ctx.fill();
+      for (let L = 2; L >= 0; L--) {
+        const scale = L === 0 ? 1 : L === 1 ? 0.74 : 0.5, shift = L * 2.1;
+        for (let i = 0; i < cnt; i++) {
+          lp[i * 2] = pts[i * 2];
+          lp[i * 2 + 1] = h - (h - pts[i * 2 + 1]) * scale * (0.82 + 0.18 * Math.sin(t * (1.3 + L * 0.35) + i * 0.45 + shift));
+        }
+        ctx.fillStyle = G.veils[L];
+        ctx.beginPath(); vizSmoothPath(ctx, lp, cnt); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+        ctx.globalAlpha = 0.9 - L * 0.2; ctx.strokeStyle = p.c[L === 0 ? 1 : L === 1 ? 2 : 0]; ctx.lineWidth = 1.3;
+        ctx.beginPath(); vizSmoothPath(ctx, lp, cnt); ctx.stroke();
+        ctx.globalAlpha = 1;
       }
       ctx.restore();
       return;
     }
 
-    // 'bars' (default)
-    for (let i = 0; i < n; i++) {
-      const bh = clampH(heights[i]);
-      ctx.beginPath(); ctx.roundRect(startX + i * (barW + gap), h - bh, barW, bh, 3); ctx.fill();
-    }
+    // Unknown style: plain bars.
+    ctx.fillStyle = G.across;
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) { const bh = clampH(heights[i]); ctx.roundRect(i * slot + off, h - bh, barW, bh, Math.min(barW / 2, bh / 2)); }
+    ctx.fill();
   }
   let liquidWavePhase = 0;
   const liquidSpringNodes = new Float32Array(36);
   const liquidVelocityNodes = new Float32Array(36);
 
-  function drawConnectedLiquidWave(ctx, w, h, heights, color) {
+  function drawConnectedLiquidWave(ctx, w, h, heights, color, innerColor) {
     const rawN = heights.length;
     if (!rawN || w <= 0 || h <= 0) return;
     liquidWavePhase += 0.075;
@@ -3230,7 +3352,43 @@ document.addEventListener('DOMContentLoaded', async () => {
     ctx.lineTo(w, h);
     ctx.closePath();
     ctx.fill();
+    if (innerColor) {
+      // A lighter inner swell at ~55% height gives the liquid some depth.
+      ctx.fillStyle = innerColor;
+      ctx.beginPath();
+      ctx.moveTo(0, h);
+      const sy = (y) => h - (h - y) * 0.55;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)], p1 = pts[i], p2 = pts[i + 1], p3 = pts[Math.min(pts.length - 1, i + 2)];
+        ctx.bezierCurveTo(p1.x + (p2.x - p0.x) * 0.18, sy(p1.y + (p2.y - p0.y) * 0.18), p2.x - (p3.x - p1.x) * 0.18, sy(p2.y - (p3.y - p1.y) * 0.18), p2.x, sy(p2.y));
+      }
+      ctx.lineTo(w, h);
+      ctx.closePath();
+      ctx.fill();
+    }
     ctx.restore();
+  }
+
+  // Log-spaced spectrum for the visualizers (see AudioEngine.getVizBands).
+  // One read per frame; smaller visualizers pool it down by taking the max.
+  const VIZ_BANDS = 26;
+  const vizBands = new Float32Array(VIZ_BANDS);
+  let vizBandsOk = false;
+  let miniSmoothed = null;
+  function vizBand(count, i, fd) {
+    if (vizBandsOk) {
+      const a = Math.floor((i * VIZ_BANDS) / count), b = Math.max(a + 1, Math.floor(((i + 1) * VIZ_BANDS) / count));
+      let m = 0;
+      for (let j = a; j < b && j < VIZ_BANDS; j++) if (vizBands[j] > m) m = vizBands[j];
+      return m;
+    }
+    // Older engine: the coarse 64-bin analyser, as before.
+    return fd ? (((fd[i * 2] || 0) + (fd[Math.min(fd.length - 1, i * 2 + 1)] || 0)) * 0.5) / 255 : 0;
+  }
+  // Fast attack, slower release: bars jump with a hit and settle smoothly.
+  // `smooth` (the user's setting, 0..0.95) only slows the fall.
+  function vizEase(cur, target, smooth) {
+    return cur + (target - cur) * (target > cur ? 0.62 : Math.max(0.05, (1 - smooth) * 0.55));
   }
 
   let lastFrameTime = 0;
@@ -3327,6 +3485,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         }
         if (freqData && audioEngine && audioEngine.getFrequencyData) {
           audioEngine.getFrequencyData(freqData);
+          vizBandsOk = !!((isVisualizerVisible || isTvkVisualizerVisible || isBehindVizVisible) && state.isPlaying
+            && audioEngine.getVizBands && audioEngine.getVizBands(vizBands));
 
           if (activeGap) {
             const bars = activeGap.querySelectorAll('.gap-bar');
@@ -3366,32 +3526,13 @@ document.addEventListener('DOMContentLoaded', async () => {
               miniCtx.clearRect(0, 0, 60, 24);
               if (state.isPlaying) {
                 const barCount = 12;
-                const barWidth = 3;
-                const gap = 2;
-                const startX = (60 - (barCount * (barWidth + gap))) / 2;
-                const isConnected = isVizConnectedMode();
-                const miniHeights = isConnected ? [] : null;
-
+                const { smooth, sens } = vizSettings();
+                if (!miniSmoothed || miniSmoothed.length !== barCount) miniSmoothed = new Float32Array(barCount);
                 for (let i = 0; i < barCount; i++) {
-                  const val = freqData[i * 2] || 0;
-                  let barHeight = (val / 255) * (24 - 4);
-                  if (barHeight < 2) barHeight = 2;
-
-                  if (isConnected) {
-                    miniHeights.push(barHeight);
-                  } else {
-                    const x = startX + i * (barWidth + gap);
-                    const y = 24 - barHeight;
-
-                    miniCtx.fillStyle = '#ffffff';
-                    miniCtx.beginPath();
-                    miniCtx.roundRect(x, y, barWidth, barHeight, 2);
-                    miniCtx.fill();
-                  }
+                  const norm = Math.min(1, vizBand(barCount, i, freqData) * sens);
+                  miniSmoothed[i] = vizEase(miniSmoothed[i], 2 + Math.pow(norm, 1.2) * 20, smooth);
                 }
-                if (isConnected && miniHeights) {
-                  drawVizStyle(miniCtx, 52, 24, miniHeights, '#ffffff', currentVizStyle);
-                }
+                drawVizStyle(miniCtx, 60, 24, miniSmoothed, '#ffffff', currentVizStyle);
               }
             }
           } catch (_) { }
@@ -3407,14 +3548,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               tvkCtx.clearRect(0, 0, w, h);
 
               if (state.isPlaying && freqData) {
-                const data = freqData;
                 const { smooth, sens } = vizSettings();
-                if (!vizPrev || vizPrev.length !== data.length) vizPrev = new Float32Array(data.length);
-                for (let i = 0; i < data.length; i++) {
-                  const v = Math.min(255, data[i] * sens);
-                  vizPrev[i] = vizPrev[i] * smooth + v * (1 - smooth);
-                }
-
                 const barCount = 28;
                 if (!tvkSmoothedHeights || tvkSmoothedHeights.length !== barCount) {
                   tvkSmoothedHeights = new Float32Array(barCount);
@@ -3428,40 +3562,20 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const minHeight = 4;
                 const usableHeight = Math.max(10, h - minHeight - 2);
 
-                const isConn = isVizConnectedMode();
                 // Mirrored around the centre, like the playbar: bass in the
-                // middle, highs towards both edges. Drawn left to right from
-                // low to high frequencies it leaned heavily to one side.
+                // middle, highs towards both edges.
                 const half = barCount / 2;
                 for (let i = 0; i < half; i++) {
-                  const b0 = i * 2;
-                  const b1 = Math.min(63, b0 + 1);
-                  const raw = ((vizPrev[b0] || 0) + (vizPrev[b1] || 0)) * 0.5;
-                  const norm = raw / 255;
-                  const compressed = Math.pow(norm, 1.3) * 0.78;
-                  const barH = minHeight + compressed * usableHeight;
+                  const norm = Math.min(1, vizBand(half, i, freqData) * sens);
+                  const target = minHeight + Math.pow(norm, 1.2) * 0.9 * usableHeight;
+                  const barH = vizEase(tvkSmoothedHeights[half + i] || minHeight, target, smooth);
                   tvkSmoothedHeights[half - 1 - i] = barH;
                   tvkSmoothedHeights[half + i] = barH;
                 }
-                for (let i = 0; i < barCount; i++) {
-                  const barH = tvkSmoothedHeights[i];
-
-                  if (!isConn) {
-                    const x = startX + i * (barWidth + gap);
-                    const y = h - barH;
-
-                    tvkCtx.fillStyle = '#ffffff';
-                    tvkCtx.beginPath();
-                    tvkCtx.roundRect(x, y, barWidth, barH, Math.min(barWidth / 2, 3));
-                    tvkCtx.fill();
-                  }
-                }
-                if (isConn) {
-                  tvkCtx.save();
-                  tvkCtx.translate(startX, 0);
-                  drawVizStyle(tvkCtx, usedWidth, h, tvkSmoothedHeights, '#ffffff', currentVizStyle);
-                  tvkCtx.restore();
-                }
+                tvkCtx.save();
+                tvkCtx.translate(startX, 0);
+                drawVizStyle(tvkCtx, usedWidth, h, tvkSmoothedHeights, '#ffffff', currentVizStyle);
+                tvkCtx.restore();
               } else if (tvkSmoothedHeights) {
                 let anyActive = false;
                 const barCount = tvkSmoothedHeights.length;
@@ -3472,28 +3586,14 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const startX = Math.max(0, (w - usedWidth) / 2);
                 const minHeight = 4;
 
-                const isConn = isVizConnectedMode();
                 for (let i = 0; i < barCount; i++) {
                   tvkSmoothedHeights[i] += (minHeight - tvkSmoothedHeights[i]) * 0.15;
                   if (tvkSmoothedHeights[i] > minHeight + 0.5) anyActive = true;
-
-                  if (!isConn) {
-                    const barH = tvkSmoothedHeights[i];
-                    const x = startX + i * (barWidth + gap);
-                    const y = h - barH;
-
-                    tvkCtx.fillStyle = '#ffffff';
-                    tvkCtx.beginPath();
-                    tvkCtx.roundRect(x, y, barWidth, barH, Math.min(barWidth / 2, 3));
-                    tvkCtx.fill();
-                  }
                 }
-                if (isConn) {
-                  tvkCtx.save();
-                  tvkCtx.translate(startX, 0);
-                  drawVizStyle(tvkCtx, usedWidth, h, tvkSmoothedHeights, '#ffffff', currentVizStyle);
-                  tvkCtx.restore();
-                }
+                tvkCtx.save();
+                tvkCtx.translate(startX, 0);
+                drawVizStyle(tvkCtx, usedWidth, h, tvkSmoothedHeights, '#ffffff', currentVizStyle);
+                tvkCtx.restore();
                 if (!anyActive) {
                   tvkSmoothedHeights = null;
                 }
@@ -3519,12 +3619,9 @@ document.addEventListener('DOMContentLoaded', async () => {
                 const usableHeight = bh - 6;
                 const minHeight = 3;
                 for (let i = 0; i < halfCount; i++) {
-                  const b0 = i * 2;
-                  const b1 = Math.min(freqData.length - 1, b0 + 1);
-                  const raw = (((freqData[b0] || 0) + (freqData[b1] || 0)) * 0.5) * sens;
-                  const norm = Math.min(1, Math.max(0, raw / 255));
-                  const targetH = minHeight + Math.pow(norm, 1.25) * usableHeight;
-                  barBgSmoothedHeights[i] = barBgSmoothedHeights[i] * smooth + targetH * (1 - smooth);
+                  const norm = Math.min(1, Math.max(0, vizBand(halfCount, i, freqData) * sens));
+                  const targetH = minHeight + Math.pow(norm, 1.2) * usableHeight;
+                  barBgSmoothedHeights[i] = vizEase(barBgSmoothedHeights[i] || minHeight, targetH, smooth);
                 }
 
                 const symCount = halfCount * 2;

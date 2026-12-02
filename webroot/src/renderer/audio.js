@@ -195,6 +195,13 @@
           this.analyserNode = this.ctx.createAnalyser();
           this.analyserNode.fftSize = 128;
           this.analyserNode.smoothingTimeConstant = 0.8;
+          // The visualizer's own analyser: fine enough (~23 Hz bins) to spread
+          // the spectrum over log-spaced bands (getVizBands). Kept separate so
+          // the lyric-gap bars and bass pulse keep the bins they were tuned on.
+          // Its FFT only runs when getVizBands reads it.
+          this.vizAnalyser = this.ctx.createAnalyser();
+          this.vizAnalyser.fftSize = 2048;
+          this.vizAnalyser.smoothingTimeConstant = 0.72;
 
           this.normGain = this.ctx.createGain();
           this.normLimiter = this.ctx.createDynamicsCompressor();
@@ -240,6 +247,7 @@
           this.masterGain.connect(this.normGain);
           this.normGain.connect(this.normLimiter);
           this.normLimiter.connect(this.analyserNode);
+          this.normLimiter.connect(this.vizAnalyser); // a tap: it has no output
           this.analyserNode.connect(this.fadeGain);
           this.fadeGain.connect(this.ctx.destination);
           this.eqHigh.connect(this.levelAnalyser);
@@ -598,6 +606,36 @@
     getFrequencyData(buffer) {
       if (!this._analyserConnected) this.setAnalyserEnabled(true);
       if (this.analyserNode) this.analyserNode.getByteFrequencyData(buffer);
+    }
+
+    // Fills `out` with 0..1 levels in log-spaced bands from 32 Hz to 14 kHz
+    // (bass first). Each band takes the loudest bin it covers, and the highs
+    // get a small lift so the whole width moves. Returns false if unavailable.
+    getVizBands(out) {
+      const an = this.vizAnalyser;
+      if (!an || !out || !out.length) return false;
+      if (!this._analyserConnected) this.setAnalyserEnabled(true);
+      const bins = an.frequencyBinCount, n = out.length;
+      if (!this._vizBuf || this._vizBuf.length !== bins) this._vizBuf = new Uint8Array(bins);
+      if (!this._vizMap || this._vizMap.length !== n * 2 || this._vizMapRate !== this.ctx.sampleRate) {
+        const binHz = this.ctx.sampleRate / an.fftSize, lo = 32, hi = 14000;
+        this._vizMap = new Uint16Array(n * 2);
+        this._vizMapRate = this.ctx.sampleRate;
+        for (let i = 0; i < n; i++) {
+          const a = Math.max(1, Math.floor((lo * Math.pow(hi / lo, i / n)) / binHz));
+          const b = Math.max(a + 1, Math.ceil((lo * Math.pow(hi / lo, (i + 1) / n)) / binHz));
+          this._vizMap[i * 2] = Math.min(bins - 1, a);
+          this._vizMap[i * 2 + 1] = Math.min(bins, b);
+        }
+      }
+      const buf = this._vizBuf, map = this._vizMap;
+      an.getByteFrequencyData(buf);
+      for (let i = 0; i < n; i++) {
+        let m = 0;
+        for (let j = map[i * 2], e = map[i * 2 + 1]; j < e; j++) if (buf[j] > m) m = buf[j];
+        out[i] = Math.min(1, (m / 255) * (0.84 + 0.38 * (i / n)));
+      }
+      return true;
     }
 
     getTimeDomainData(buffer) {
