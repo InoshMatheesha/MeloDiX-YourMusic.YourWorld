@@ -1966,8 +1966,18 @@ html.mx-android:not(#_):not(#__) .moodex-toast .toast-text {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
 }
-/* The update island takes the same spot. */
-html.mx-android:not(#_):not(#__) .upd-island { top: var(--mxi-top, 6px) !important; }
+/* The update island: under the search bar, clear of the status bar (whose
+ * strip takes every touch and hides what sits in it). It drops in, stays a
+ * few seconds and leaves (mobile.js); Settings > About keeps the update. */
+html.mx-android:not(#_):not(#__) .upd-island {
+  top: calc(var(--mx-safe-top) + var(--mx-header-h, 62px) + 6px) !important;
+  max-width: calc(100vw - 24px) !important;
+  box-sizing: border-box;
+  transform: translate(-50%, -18px) scale(0.85) !important;
+  transition: transform 0.5s cubic-bezier(0.32, 1.2, 0.42, 1), opacity 0.25s ease,
+              padding 0.45s cubic-bezier(0.22, 1, 0.36, 1), gap 0.45s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.3s ease !important;
+}
+html.mx-android:not(#_):not(#__) .upd-island.is-shown { transform: translate(-50%, 0) scale(1) !important; }
 
 /* Phones on their side: slimmer floating bars. */
 @media (max-height: 500px) and (orientation: landscape) {

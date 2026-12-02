@@ -1254,6 +1254,43 @@
     }
   }
 
+  // ---- Update island: a few seconds, then away -----------------------------------
+  // On the desktop the "Update available" island stays at the top of the
+  // window. On a phone it would sit over the page all the time, so it shows
+  // for five seconds and leaves; the update waits in Settings > About. While
+  // it is being used (release notes open, a finger on it, a download running)
+  // it stays, and leaves five seconds after that.
+  function watchUpdateIsland() {
+    var isl = $('home-update-pill');
+    if (!isl) return;
+    var SHOW_MS = 5000;
+    var timer = 0, hideTimer = 0, wasShown = false;
+    function busy() {
+      return isl.classList.contains('is-expanded') || isl.dataset.state === 'downloading';
+    }
+    function away() {
+      if (busy()) { arm(); return; }
+      isl.classList.remove('is-shown', 'is-open');
+      body.classList.remove('has-upd-island');
+      clearTimeout(hideTimer);
+      hideTimer = setTimeout(function () { if (!isl.classList.contains('is-shown')) isl.hidden = true; }, 450);
+    }
+    function arm() {
+      clearTimeout(timer);
+      timer = setTimeout(away, SHOW_MS);
+    }
+    new MutationObserver(function () {
+      var shown = isl.classList.contains('is-shown') && !isl.hidden;
+      if (shown && !wasShown) { clearTimeout(hideTimer); arm(); }
+      wasShown = shown;
+    }).observe(isl, { attributes: true, attributeFilter: ['class', 'hidden'] });
+    // A new state (download started, update ready) gets its own five seconds.
+    new MutationObserver(function () { if (wasShown) arm(); })
+      .observe(isl, { attributes: true, attributeFilter: ['data-state'] });
+    isl.addEventListener('pointerdown', arm, true);
+    if (isl.classList.contains('is-shown')) { wasShown = true; arm(); }
+  }
+
   // ---- start ---------------------------------------------------------------------
   function start() {
     tidySettings();
@@ -1267,6 +1304,7 @@
     bindQueueToPlayer();
     buildMore();
     buildTabSettings();
+    watchUpdateIsland();
     syncBars();
     // The desktop lyrics side panel has no place on a phone (the full-screen
     // player shows the lyrics). app.js wires its buttons after an await or
