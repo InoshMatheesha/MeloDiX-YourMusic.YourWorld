@@ -12385,6 +12385,7 @@ body.perf .sp-card-play { transition: none; }
   background: color-mix(in srgb, var(--md-sys-color-on-surface) 4%, transparent);
 }
 .viz-tune-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 28px; }
+.viz-tune-head.viz-tune-colors { margin-top: 12px; }
 .viz-tune-label {
   font-size: calc(11.5px * var(--font-scale, 1));
   font-weight: 700;

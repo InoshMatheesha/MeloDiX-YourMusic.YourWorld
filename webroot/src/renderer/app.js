@@ -2892,6 +2892,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     const sens = Math.min(3, Math.max(0, (parseInt(lsGet('moodex_viz_sens') || '100', 10)) / 100));
     return { smooth, sens };
   }
+  // Look of the visualizer (Settings > Visualizer & cover tuning). Read through
+  // lsGet, which is memoised, so it is cheap enough to call per frame.
+  function vizDesign() {
+    const g = parseInt(lsGet('moodex_viz_gap') || '20', 10);
+    const mode = lsGet('moodex_viz_colors');
+    return {
+      gap: Math.min(0.85, Math.max(0, (Number.isFinite(g) ? g : 20) / 100)),
+      mode: mode === 'solid' || mode === 'rainbow' ? mode : 'gradient',
+    };
+  }
+  function vizBarHeight() {
+    const v = parseInt(lsGet('moodex_viz_height') || '36', 10);
+    return Math.min(96, Math.max(20, Number.isFinite(v) ? v : 36));
+  }
+  function vizBarCount() {
+    const v = parseInt(lsGet('moodex_viz_bars') || '52', 10);
+    return Math.min(96, Math.max(16, Math.round((Number.isFinite(v) ? v : 52) / 2) * 2));
+  }
 
   function resizeCanvases() {
     const dpr = window.devicePixelRatio || 1;
@@ -2944,7 +2962,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (barBgCanvas && el.playbar) {
       const dpr = window.devicePixelRatio || 1;
       const bw = Math.max(200, el.playbar.clientWidth - 32);
-      const bh = 36;
+      const bh = vizBarHeight();
+      barBgCanvas.style.height = bh + 'px';
       barBgCanvas.width = Math.round(bw * dpr);
       barBgCanvas.height = Math.round(bh * dpr);
       const bctx = barBgCanvas.getContext('2d');
@@ -3041,12 +3060,12 @@ document.addEventListener('DOMContentLoaded', async () => {
   // hue-shifted) so the visualizer has depth instead of one flat fill. A
   // white/grey input stays monochrome. Cached per colour string.
   const vizPalCache = new Map();
-  function vizPalette(color) {
-    const key = color || '#ffffff';
+  function vizPalette(color, mode) {
+    const key = (color || '#ffffff') + '|' + (mode || 'gradient');
     let p = vizPalCache.get(key);
     if (p) return p;
     let r = 255, g = 255, b = 255, m;
-    const s = String(key).trim();
+    const s = String(color || '#ffffff').trim();
     if ((m = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i))) {
       let hx = m[1];
       if (hx.length === 3) hx = hx[0] + hx[0] + hx[1] + hx[1] + hx[2] + hx[2];
@@ -3061,7 +3080,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (d) hue = mx === rn ? 60 * (((gn - bn) / d) % 6) : mx === gn ? 60 * ((bn - rn) / d + 2) : 60 * ((rn - gn) / d + 4);
     if (hue < 0) hue += 360;
     const hsl = (hh, ss, ll, a) => `hsla(${((hh % 360) + 360) % 360},${Math.round(ss * 100)}%,${Math.round(ll * 100)}%,${a})`;
-    if (sat < 0.12) {
+    if (mode === 'rainbow') {
+      p = { mono: false, rainbow: true, c: [hsl(200, 0.85, 0.6, 1), hsl(275, 0.8, 0.66, 1), hsl(330, 0.85, 0.66, 1)], cap: '#ffffff', dim: 'rgba(255,255,255,0.09)', hot: 'rgb(255,92,120)', fade: 'rgba(255,255,255,0)', inner: 'rgba(255,255,255,0.2)' };
+      p.cA = [hsl(200, 0.85, 0.6, 0.85), hsl(275, 0.8, 0.66, 0.7), hsl(330, 0.85, 0.66, 0.6)];
+      p.cZ = [hsl(200, 0.85, 0.6, 0), hsl(275, 0.8, 0.66, 0), hsl(330, 0.85, 0.66, 0)];
+    } else if (sat < 0.12) {
       p = { mono: true, c: ['rgba(255,255,255,0.6)', 'rgba(255,255,255,0.9)', '#ffffff'], cap: '#ffffff', dim: 'rgba(255,255,255,0.08)', hot: '#ffffff', fade: 'rgba(255,255,255,0)', inner: 'rgba(255,255,255,0.22)' };
     } else {
       const ss = Math.max(0.55, sat), ll = Math.min(0.66, Math.max(0.5, l));
@@ -3077,7 +3100,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       p.cA = [hsl(hue - 34, ss, ll - 0.06, 0.85), hsl(hue, ss, ll, 0.7), hsl(hue + 42, ss, Math.min(0.78, ll + 0.12), 0.6)];
       p.cZ = [hsl(hue - 34, ss, ll - 0.06, 0), hsl(hue, ss, ll, 0), hsl(hue + 42, ss, ll, 0)];
     }
-    if (p.mono) { p.cA = ['rgba(255,255,255,0.6)', 'rgba(255,255,255,0.45)', 'rgba(255,255,255,0.35)']; p.cZ = ['rgba(255,255,255,0)', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)']; }
+    if (p.mono && !p.cA) { p.cA = ['rgba(255,255,255,0.6)', 'rgba(255,255,255,0.45)', 'rgba(255,255,255,0.35)']; p.cZ = ['rgba(255,255,255,0)', 'rgba(255,255,255,0)', 'rgba(255,255,255,0)']; }
+    if (mode === 'solid' && !p.rainbow) { p.c = [p.c[1], p.c[1], p.c[1]]; p.cA = [p.cA[1], p.cA[1], p.cA[1]]; }
     if (vizPalCache.size > 24) vizPalCache.clear();
     vizPalCache.set(key, p);
     return p;
@@ -3085,17 +3109,23 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Gradients cost an allocation each, so each canvas keeps its own set and
   // only rebuilds them when its size or colour changes.
-  function vizGradients(ctx, w, h, color) {
+  function vizGradients(ctx, w, h, color, mode) {
     const cv = ctx.canvas;
-    const key = w + '|' + h + '|' + color;
+    const key = w + '|' + h + '|' + color + '|' + mode;
     let G = cv._vizG;
     if (G && G.key === key) return G;
-    const p = vizPalette(color);
+    const p = vizPalette(color, mode);
     // The spectrum is mirrored (bass in the middle), so the colours are too.
-    const across = ctx.createLinearGradient(0, 0, w, 0);
+    let across = ctx.createLinearGradient(0, 0, w, 0);
     across.addColorStop(0, p.c[2]); across.addColorStop(0.28, p.c[0]);
     across.addColorStop(0.5, p.c[1]);
     across.addColorStop(0.72, p.c[0]); across.addColorStop(1, p.c[2]);
+    if (p.rainbow) {
+      // A full hue sweep, mirrored like the spectrum.
+      const rb = ctx.createLinearGradient(0, 0, w, 0);
+      for (let k = 0; k <= 12; k++) rb.addColorStop(k / 12, `hsl(${Math.round((Math.abs(k - 6) / 6) * 300 + 190) % 360},85%,64%)`);
+      across = rb;
+    }
     const up = ctx.createLinearGradient(0, h, 0, 0);
     up.addColorStop(0, p.c[0]); up.addColorStop(0.6, p.c[1]); up.addColorStop(1, p.c[2]);
     const veils = [0, 1, 2].map((k) => {
@@ -3120,14 +3150,16 @@ document.addEventListener('DOMContentLoaded', async () => {
   function drawVizStyle(ctx, w, h, heights, color, style) {
     const n = heights.length;
     if (!n || w <= 0 || h <= 0) return;
-    const G = vizGradients(ctx, w, h, color);
+    const D = vizDesign();
+    const G = vizGradients(ctx, w, h, color, D.mode);
     const p = G.p;
     if (style === 'liquid') { ctx.fillStyle = G.across; drawConnectedLiquidWave(ctx, w, h, heights, null, p.inner); return; }
 
-    // Each bar sits centred in its slot; past ~8px wide they read as blobs.
+    // Each bar sits centred in its slot; the gap is the user's share of it.
     const slot = w / n;
-    const barW = Math.max(1.2, Math.min(8, slot * 0.62, slot - 1.5));
+    const barW = Math.max(1, Math.min(slot, slot * (1 - D.gap)));
     const off = (slot - barW) / 2;
+    const rad = (bh) => Math.max(0, Math.min(barW / 2, bh / 2, 6));
     const clampH = (v) => Math.max(2, Math.min(h - 1, v));
 
     if (style === 'bars' || style === 'mirror' || style === 'peaks') {
@@ -3138,7 +3170,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       for (let i = 0; i < n; i++) {
         const bh = mirror ? clampH(heights[i]) * 0.94 : clampH(heights[i]);
         const y = mirror ? (h - bh) / 2 : h - bh;
-        ctx.roundRect(i * slot + off, y, barW, bh, Math.min(barW / 2, bh / 2));
+        ctx.roundRect(i * slot + off, y, barW, bh, rad(bh));
       }
       ctx.fill();
       ctx.globalAlpha = 1;
@@ -3267,7 +3299,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Unknown style: plain bars.
     ctx.fillStyle = G.across;
     ctx.beginPath();
-    for (let i = 0; i < n; i++) { const bh = clampH(heights[i]); ctx.roundRect(i * slot + off, h - bh, barW, bh, Math.min(barW / 2, bh / 2)); }
+    for (let i = 0; i < n; i++) { const bh = clampH(heights[i]); ctx.roundRect(i * slot + off, h - bh, barW, bh, rad(bh)); }
     ctx.fill();
   }
   let liquidWavePhase = 0;
@@ -3371,7 +3403,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Log-spaced spectrum for the visualizers (see AudioEngine.getVizBands).
   // One read per frame; smaller visualizers pool it down by taking the max.
-  const VIZ_BANDS = 26;
+  const VIZ_BANDS = 48;
   const vizBands = new Float32Array(VIZ_BANDS);
   let vizBandsOk = false;
   let miniSmoothed = null;
@@ -3607,12 +3639,12 @@ document.addEventListener('DOMContentLoaded', async () => {
                 barBgCanvas.style.display = 'block';
               }
               const bw = Math.max(200, (barBgCanvas.width / (window.devicePixelRatio || 1)) || (el.playbar ? el.playbar.clientWidth - 32 : 200));
-              const bh = 36;
+              const bh = Math.round(barBgCanvas.height / (window.devicePixelRatio || 1)) || 36;
               barBgCtx.clearRect(0, 0, bw, bh);
 
               if (state.isPlaying && freqData) {
                 const { smooth, sens } = vizSettings();
-                const halfCount = 26;
+                const halfCount = vizBarCount() / 2;
                 if (!barBgSmoothedHeights || barBgSmoothedHeights.length !== halfCount) {
                   barBgSmoothedHeights = new Float32Array(halfCount);
                 }
@@ -3635,7 +3667,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 drawVizStyle(barBgCtx, bw, bh, symHeights, cachedPrimaryColor || '#ffffff', currentVizStyle);
               } else if (barBgSmoothedHeights) {
                 let anyActive = false;
-                const halfCount = 26;
+                const halfCount = barBgSmoothedHeights.length;
                 const minHeight = 3;
                 for (let i = 0; i < halfCount; i++) {
                   barBgSmoothedHeights[i] += (minHeight - barBgSmoothedHeights[i]) * 0.15;
@@ -3670,7 +3702,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         try {
           if (barBgCtx && barBgCanvas) {
             const bw = Math.max(200, (barBgCanvas.width / (window.devicePixelRatio || 1)) || 200);
-            barBgCtx.clearRect(0, 0, bw, 36);
+            barBgCtx.clearRect(0, 0, bw, Math.round(barBgCanvas.height / (window.devicePixelRatio || 1)) || 36);
           }
         } catch (_) { }
       }
@@ -7713,6 +7745,43 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (sliderBarVizSens) {
       sliderBarVizSens.addEventListener('input', onSensInput);
       sliderBarVizSens.addEventListener('change', onSensInput);
+    }
+
+    // Playbar visualizer look: height, gap between bars, number of bars and
+    // colours. The draw code reads them through lsGet; a paused player gets
+    // one fresh frame so the change shows straight away.
+    const redrawViz = () => {
+      try { resizeCanvases(); } catch (_) { }
+      hasDrawnPausedFrame = false;
+      try { startVisualizers(); } catch (_) { }
+    };
+    [['slider-viz-height', 'val-viz-height', 'moodex_viz_height', '36', 'px'],
+     ['slider-viz-gap', 'val-viz-gap', 'moodex_viz_gap', '20', '%'],
+     ['slider-viz-bars', 'val-viz-bars', 'moodex_viz_bars', '52', '']].forEach(([id, valId, key, def, unit]) => {
+      const sl = document.getElementById(id), out = document.getElementById(valId);
+      if (!sl) return;
+      const v0 = localStorage.getItem(key) || def;
+      sl.value = v0;
+      if (out) out.textContent = `${v0}${unit}`;
+      const on = () => {
+        localStorage.setItem(key, sl.value);
+        if (out) out.textContent = `${sl.value}${unit}`;
+        redrawViz();
+      };
+      sl.addEventListener('input', on);
+      sl.addEventListener('change', on);
+    });
+    const vizColorsGroup = document.getElementById('viz-colors-group');
+    if (vizColorsGroup) {
+      const mark = (m) => vizColorsGroup.querySelectorAll('[data-viz-colors]').forEach(b => b.classList.toggle('active', b.dataset.vizColors === m));
+      mark(localStorage.getItem('moodex_viz_colors') || 'gradient');
+      vizColorsGroup.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-viz-colors]');
+        if (!b) return;
+        localStorage.setItem('moodex_viz_colors', b.dataset.vizColors);
+        mark(b.dataset.vizColors);
+        redrawViz();
+      });
     }
 
     if (btnReset) {
