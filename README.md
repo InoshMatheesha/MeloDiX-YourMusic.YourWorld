@@ -87,7 +87,7 @@ downloads stay on your device.
 | **TV Karaoke mode** | Full-screen karaoke with word highlighting and an optional visualizer behind the words. |
 | **Downloads** | Save tracks as **MP3**, **FLAC** or **M4A**, with a *Trim best part* mode for clips. Downloads keep their cover art and show it in the list and the player. Choose your own download folder. |
 | **Offline library** | Keep downloaded tracks available with no connection at all. |
-| **My Wave** | Recommendations built from what you actually listen to, plus a personal **Wrapped** view with top tracks and artists. |
+| **My Wave** | Recommendations built from what you actually listen to, plus a personal **Wrapped** view with top tracks and artists, and the time you actually spent listening. |
 | **Mini player** | A compact, always-handy player - press <kbd>P</kbd>. |
 | **Discord Rich Presence** | Show what you are playing on your Discord profile, with an option to include the artist (Windows). |
 | **Last.fm scrobbling** | Scrobble your listens to Last.fm. |
@@ -144,7 +144,9 @@ the GPU.
 - **Volume** - a small gauge shows your phone's media volume and follows the volume buttons; tap it for Android's volume panel.
 - **Lock screen & notification** - cover art, play/pause, skip and a seek bar that stays in step.
 - **Dynamic Island** - a small island at the top shows what's playing and reacts to play, pause and changes.
-- **Your tab bar** - pick up to four tabs between Home and More in **Settings → Theme → Tab bar**; everything else is in **More**.
+- **Your tab bar** - Home, Playlists, Queue, Wrapped and More to start with; pick up to four tabs between Home and More in **Settings → Theme → Tab bar**. Everything else is in **More**.
+- **Sliders made for a finger** - swipe past them to scroll, drag sideways to change them; a bubble shows the value as you go.
+- **Your styles in Now Playing** - the progress bar, visualizer and cover shape you pick in **Settings → Tracks** show in the full-screen player.
 - **Hold to reorder** - hold a song in the queue, a playlist or Liked songs and drag it; hold without moving for the song menu.
 - **Follows your phone** - the *System* theme follows Android's light / dark mode, and Settings show only what works on a phone.
 - **Nothing to install** - yt-dlp and ffmpeg are built in, so downloads work straight away and land in `Download/Melodix`.
