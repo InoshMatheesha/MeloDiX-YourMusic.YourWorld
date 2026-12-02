@@ -313,7 +313,7 @@
   // show is in the More sheet, so each one stays a tap or two away.
   var TAB_POOL = ['nav-favorites', 'nav-local', 'btn-toggle-playlists-drawer', 'nav-queue',
     'nav-downloads', 'nav-albums', 'nav-wrapped', 'btn-toggle-presets-drawer', 'nav-settings'];
-  var TAB_DEFAULT = ['nav-favorites', 'nav-queue', 'nav-wrapped', 'nav-settings'];
+  var TAB_DEFAULT = ['btn-toggle-playlists-drawer', 'nav-queue', 'nav-wrapped'];
   var TAB_MAX = 4;
   var tabs = loadTabs();
   var moreBtn = null, moreSheet = null;
@@ -1034,6 +1034,185 @@
     haptic('long');
   }, true);
 
+  // ---- Sliders: scroll past them, move them sideways ---------------------------
+  // A range input takes every touch that lands on it, so a swipe through
+  // Settings that happened to start on one changed it. Here the inputs take
+  // no touches (mobile.css) and the gesture decides:
+  //  - up or down: the page scrolls (touch-action lets only that through)
+  //  - sideways: the slider follows the finger from its own value, not from
+  //    where the finger landed, so grabbing it never makes it jump
+  //  - a tap: the value goes there, unless the page was still gliding (that
+  //    tap was to stop the scroll)
+  // The value rides in a bubble over the grip; ticks are felt at each step
+  // (or at the ends and the default, on fine sliders).
+  (function touchSliders() {
+    var g = null;
+    var lastScroll = 0;
+    var SLOP = 7;
+
+    function hostOf(t) {
+      var host = t && t.closest ? t.closest('.sl, .hue-seg') : null;
+      if (!host) return null;
+      var input = host.querySelector('input[type="range"]');
+      if (!input || input.disabled || host.closest('.is-disabled')) return null;
+      return { host: host, input: input };
+    }
+    function num(v, d) { var n = parseFloat(v); return isFinite(n) ? n : d; }
+    function limits(input) {
+      var min = num(input.min, 0), max = num(input.max, 100);
+      var step = input.step === 'any' ? 0 : num(input.step, 1);
+      return { min: min, max: max > min ? max : min + 1, step: step };
+    }
+    // The grip's centre runs from pad to width - pad (mobile.css).
+    function padOf(host) { return host.classList.contains('hue-seg') ? 3 : 15; }
+    function snap(input, v) {
+      var L = limits(input);
+      v = Math.max(L.min, Math.min(L.max, v));
+      if (L.step > 0) {
+        v = L.min + Math.round((v - L.min) / L.step) * L.step;
+        var dec = (String(input.step).split('.')[1] || '').length;
+        v = +v.toFixed(Math.min(6, dec));
+      }
+      return Math.max(L.min, Math.min(L.max, v));
+    }
+    function setValue(input, v) {
+      if (num(input.value, NaN) === v) return false;
+      input.value = String(v);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    function fromX(s, clientX) {
+      var L = limits(s.input), pad = padOf(s.host);
+      var span = Math.max(1, s.rect.width - pad * 2);
+      return L.min + Math.max(0, Math.min(1, (clientX - s.rect.left - pad) / span)) * (L.max - L.min);
+    }
+
+    // The value as the setting shows it ("90%", "3px"), or the plain number.
+    function label(s) {
+      var row = s.host.closest('.setting-item, .viz-cell, .tvk-panel-row, .effect-row') || s.host.parentElement;
+      var shown = row && row.querySelector('.setting-value, .setting-val, [id^="val-"]');
+      var text = shown && shown.textContent.trim();
+      return text && text.length <= 10 ? text : String(num(s.input.value, 0));
+    }
+    function bubble(s) {
+      var b = s.host.querySelector(':scope > .mx-sl-bubble');
+      if (!b) {
+        b = document.createElement('span');
+        b.className = 'mx-sl-bubble';
+        b.setAttribute('aria-hidden', 'true');
+        s.host.appendChild(b);
+      }
+      return b;
+    }
+    var paintRaf = 0;
+    function paintBubble(s) {
+      if (paintRaf) return;
+      // After the app's own input handler has written the new label.
+      paintRaf = requestAnimationFrame(function () {
+        paintRaf = 0;
+        var b = bubble(s);
+        var t = label(s);
+        if (b.textContent !== t) b.textContent = t;
+      });
+    }
+
+    function feel(s, v) {
+      var L = limits(s.input);
+      var steps = L.step > 0 ? (L.max - L.min) / L.step : Infinity;
+      var def = num(s.input.defaultValue, NaN);
+      if (steps <= 26 || v === L.min || v === L.max || v === def) haptic('tick');
+    }
+
+    function begin(s) {
+      s.mode = 'drag';
+      s.host.classList.add('mx-sl-drag');
+      paintBubble(s);
+      haptic('tick');
+    }
+    function finish(s, changed) {
+      s.host.classList.remove('mx-sl-drag');
+      if (changed) s.input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
+    // Only scrolling of what holds the slider counts (not a carousel or the
+    // lyrics moving by themselves elsewhere).
+    var lastScroller = null;
+    function holds(scroller, host) {
+      var n = scroller === document ? document.documentElement : scroller;
+      return !!(n && n.contains && n.contains(host));
+    }
+    // (A scroll during a drag is not the finger's: a gesture that starts
+    // sideways never pans the page under touch-action: pan-y. It is the page
+    // keeping its place while a scale slider resizes it, so it is ignored.)
+    document.addEventListener('scroll', function (e) {
+      if (g && g.mode === 'drag') return;
+      lastScroll = Date.now();
+      lastScroller = e.target;
+    }, { capture: true, passive: true });
+
+    document.addEventListener('touchstart', function (e) {
+      g = null;
+      if (e.touches.length !== 1) return;
+      var s = hostOf(e.target);
+      if (!s) return;
+      var t = e.touches[0];
+      s.x0 = t.clientX;
+      s.y0 = t.clientY;
+      s.t0 = Date.now();
+      s.gliding = s.t0 - lastScroll < 250 && holds(lastScroller, s.host);
+      s.rect = s.host.getBoundingClientRect();
+      s.startVal = num(s.input.value, 0);
+      s.last = s.startVal;
+      s.mode = 'wait';
+      s.changed = false;
+      g = s;
+    }, { capture: true, passive: true });
+
+    document.addEventListener('touchmove', function (e) {
+      if (!g || e.touches.length !== 1) return;
+      var t = e.touches[0];
+      var dx = t.clientX - g.x0, dy = t.clientY - g.y0;
+      if (g.mode === 'wait') {
+        if (Math.abs(dx) < SLOP && Math.abs(dy) < SLOP) return;
+        if (Math.abs(dx) <= Math.abs(dy)) { g = null; return; }   // a scroll
+        // Count from here, so the slop does not jump the value.
+        g.x0 = t.clientX;
+        dx = 0;
+        begin(g);
+      }
+      var L = limits(g.input), pad = padOf(g.host);
+      var span = Math.max(1, g.rect.width - pad * 2);
+      var v = snap(g.input, g.startVal + (dx / span) * (L.max - L.min));
+      if (v !== g.last) {
+        g.last = v;
+        if (setValue(g.input, v)) { g.changed = true; feel(g, v); }
+        paintBubble(g);
+      }
+    }, { capture: true, passive: true });
+
+    function end(e) {
+      var s = g;
+      g = null;
+      if (!s) return;
+      if (s.mode === 'drag') { finish(s, s.changed); return; }
+      // A tap: not a scroll, not the tap that stops a glide, not a long hold.
+      if (e.type !== 'touchend' || s.gliding || Date.now() - s.t0 > 600) return;
+      var t = e.changedTouches && e.changedTouches[0];
+      if (!t || Math.abs(t.clientX - s.x0) >= SLOP || Math.abs(t.clientY - s.y0) >= SLOP) return;
+      var v = snap(s.input, fromX(s, t.clientX));
+      if (!setValue(s.input, v)) return;
+      haptic('tick');
+      // Show where it went for a moment.
+      s.host.classList.add('mx-sl-drag');
+      paintBubble(s);
+      clearTimeout(s.host._mxTap);
+      s.host._mxTap = setTimeout(function () { s.host.classList.remove('mx-sl-drag'); }, 650);
+      s.input.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    document.addEventListener('touchend', end, { capture: true, passive: true });
+    document.addEventListener('touchcancel', end, { capture: true, passive: true });
+  })();
+
   // ---- Settings, in Android's words ----------------------------------------------
   // mobile.css hides what has no meaning on Android (startup, tray, windows,
   // tool downloads, and on a phone the parts of the desktop playbar and
@@ -1049,6 +1228,24 @@
     if (!isPhone()) return;
     // The audio editor opens as a sheet; docked to the playbar it has no room.
     try { localStorage.setItem('moodex_adv_connected_audio', 'false'); } catch (e) {}
+    // The style pickers act on Now Playing here: the desktop playbar they
+    // were written for is not on a phone.
+    var hint = function (pickerId, text) {
+      var p = $(pickerId);
+      var name = p && p.closest('.setting-item') && p.closest('.setting-item').querySelector('.setting-name');
+      if (name && name.nextElementSibling) name.nextElementSibling.textContent = text;
+    };
+    hint('progress-style-picker', 'How Now Playing shows where you are in a song');
+    hint('viz-style-picker', 'How the visualizer in Now Playing moves');
+    hint('cover-shape-picker', 'Shape of the cover in Now Playing');
+    // A shape is only drawn in Now Playing with shaped covers on there; picking
+    // one turns them on, so the choice is seen.
+    var shapes = $('cover-shape-picker');
+    if (shapes) shapes.addEventListener('click', function (e) {
+      if (!e.target.closest('.cover-shape-opt')) return;
+      var hero = $('toggle-m3-hero-covers');
+      if (hero && !hero.classList.contains('active')) hero.click();
+    });
     var cust = $('setting-sidebar-home-customizer');
     if (cust) {
       setText(cust.querySelector('.setting-name'), 'Customize home layout');

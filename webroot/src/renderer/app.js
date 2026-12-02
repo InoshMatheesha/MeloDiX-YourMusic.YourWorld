@@ -1273,7 +1273,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   function drawProgressStyle(ctx, o) {
     const { left, right, x, cy, primary, dim, railAlpha, drag, noKnob } = o;
     const style = o.style;
-    const knobR = 4.5 + 2 * (drag || 0);
+    // weight: thicker lines, dots and knob (the phone's Now Playing), 1 = playbar.
+    const W = o.weight || 1;
+    const knobR = (4.5 + 2 * (drag || 0)) * W;
     const gap = noKnob ? 0 : knobR + 3;
     const playedEnd = Math.max(left, x - gap);
     const railStart = Math.min(right, x + gap);
@@ -1282,40 +1284,40 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (railStart >= right - 1) return;
       ctx.save();
       ctx.globalAlpha = railAlpha;
-      ctx.beginPath(); ctx.lineWidth = w; ctx.lineCap = 'round'; ctx.strokeStyle = dim;
+      ctx.beginPath(); ctx.lineWidth = w * W; ctx.lineCap = 'round'; ctx.strokeStyle = dim;
       ctx.moveTo(railStart, cy); ctx.lineTo(right, cy); ctx.stroke();
       ctx.restore();
     };
     const dotKnob = (glow) => {
       if (noKnob) return;
       ctx.save();
-      if (glow) { ctx.shadowColor = primary; ctx.shadowBlur = 12; }
+      if (glow) { ctx.shadowColor = primary; ctx.shadowBlur = 12 * W; }
       ctx.beginPath(); ctx.arc(x, cy, knobR, 0, Math.PI * 2); ctx.fillStyle = primary; ctx.fill();
       ctx.restore();
     };
     const pillKnob = () => {
       if (noKnob) return;
-      const kh = 14 + 4 * (drag || 0);
-      ctx.beginPath(); ctx.roundRect(x - 1.5, cy - kh / 2, 3, kh, 1.5); ctx.fillStyle = primary; ctx.fill();
+      const kh = (14 + 4 * (drag || 0)) * W;
+      ctx.beginPath(); ctx.roundRect(x - 1.5 * W, cy - kh / 2, 3 * W, kh, 1.5 * W); ctx.fillStyle = primary; ctx.fill();
     };
 
     if (style === 'dots' || style === 'pulse') {
-      const step = style === 'dots' ? 7 : 4.5;
+      const step = (style === 'dots' ? 7 : 4.5) * W;
       const n = Math.floor((right - left) / step);
       for (let i = 0; i <= n; i++) {
         const px = left + i * step;
-        if (!noKnob && Math.abs(px - x) < 4) continue;
+        if (!noKnob && Math.abs(px - x) < 4 * W) continue;
         const played = px <= x;
         ctx.globalAlpha = played ? 1 : Math.max(0.28, railAlpha + 0.1);
         ctx.fillStyle = played ? primary : dim;
         if (style === 'dots') {
-          ctx.beginPath(); ctx.arc(px, cy, played ? 1.9 : 1.5, 0, Math.PI * 2); ctx.fill();
+          ctx.beginPath(); ctx.arc(px, cy, (played ? 1.9 : 1.5) * W, 0, Math.PI * 2); ctx.fill();
         } else {
           // Deterministic pseudo-waveform; bars near the playhead breathe while playing.
           const r = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
-          let bh = 3 + r * 9;
+          let bh = (3 + r * 9) * W;
           if (played && x - px < 30) bh *= 0.85 + 0.15 * Math.sin(o.phase * 2 + i);
-          ctx.beginPath(); ctx.roundRect(px - 1, cy - bh / 2, 2, bh, 1); ctx.fill();
+          ctx.beginPath(); ctx.roundRect(px - W, cy - bh / 2, 2 * W, bh, W); ctx.fill();
         }
       }
       ctx.globalAlpha = 1;
@@ -1327,11 +1329,11 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (playedEnd > left) {
       ctx.save();
       ctx.beginPath();
-      ctx.lineWidth = 3; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.lineWidth = 3 * W; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       if (style === 'neon') {
         const g = ctx.createLinearGradient(left, 0, playedEnd, 0);
         g.addColorStop(0, '#1A5CF0'); g.addColorStop(0.6, '#2E9BFF'); g.addColorStop(1, '#5FD0FF');
-        ctx.strokeStyle = g; ctx.shadowColor = '#2E9BFF'; ctx.shadowBlur = 10;
+        ctx.strokeStyle = g; ctx.shadowColor = '#2E9BFF'; ctx.shadowBlur = 10 * W;
       } else {
         ctx.strokeStyle = primary;
       }
@@ -1340,7 +1342,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         for (let px = left; px <= playedEnd; px += 2) {
           // Amplitude eases to zero at both ends so the wave meets the knob cleanly.
           const edge = Math.min(1, (px - left) / 12, (playedEnd - px) / 12);
-          const py = cy + Math.sin(o.phase - (playedEnd - px) * k) * 3.2 * Math.max(0, edge);
+          const py = cy + Math.sin(o.phase - (playedEnd - px) * k) * 3.2 * W * Math.max(0, edge);
           if (px === left) ctx.moveTo(px, py); else ctx.lineTo(px, py);
         }
         ctx.lineTo(playedEnd, cy);
@@ -3857,6 +3859,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
             const centerY = th / 2;
 
+            // On Android the full-screen player is the phone's Now Playing,
+            // so it takes the Progress bar style from Settings (the playbar
+            // that has it on the desktop is not shown there). 'wave' keeps
+            // the player's own bold wave.
+            if (window.__MELODIX_ANDROID__ && state.progressStyle && state.progressStyle !== 'wave') {
+              drawProgressStyle(tCtx, {
+                style: state.progressStyle,
+                left: padLeft + 2, right: bgEndX - 2, x: knobCenterX, cy: centerY, h: th,
+                primary: '#ffffff', dim: '#ffffff', railAlpha: 0.32,
+                phase: scrubPhase, drag: scrubKnobAnim, noKnob, weight: 1.7,
+                flat: document.body.classList.contains('no-wavy')
+              });
+            } else {
             if (bgStartX < bgEndX - 1) {
               tCtx.save();
               tCtx.beginPath();
@@ -3903,6 +3918,7 @@ document.addEventListener('DOMContentLoaded', async () => {
               tCtx.roundRect(knobLeft, centerY - curKnobH / 2, curKnobW, curKnobH, curKnobR);
               tCtx.fillStyle = '#ffffff';
               tCtx.fill();
+            }
             }
           }
         }
@@ -14357,10 +14373,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     return `${(track.title || '').trim().toLowerCase()}|${(track.artist || '').trim().toLowerCase()}`;
   }
 
+  // The song whose time is being counted (see Time listened, below).
+  const listenClock = { key: '', pos: 0, at: 0, pending: 0 };
+
   function recordPlayStat(track) {
     if (!track || (!track.title && !track.artist)) return;
     const key = playStatKey(track);
     if (key === '|') return;
+    // What was heard of the song before this one goes to that song.
+    tickListenTime();
+    flushListenTime();
     const stats = loadPlayStats();
     const prev = stats[key] || { count: 0, seconds: 0, firstPlayed: Date.now() };
     stats[key] = {
@@ -14371,12 +14393,71 @@ document.addEventListener('DOMContentLoaded', async () => {
       thumbnail: track.thumbnail || track.cover || prev.thumbnail || '',
       platform: track.platform || prev.platform || '',
       count: (prev.count || 0) + 1,
-      seconds: (prev.seconds || 0) + (Number(track.duration) || 0),
+      // Time is added as it is listened to (tickListenTime), not the song's
+      // full length up front: a skipped song adds only what was heard.
+      seconds: prev.seconds || 0,
       firstPlayed: prev.firstPlayed || Date.now(),
       lastPlayed: Date.now()
     };
     savePlayStats(stats);
+    listenClock.key = key;
+    listenClock.pending = 0;
+    listenBaseline();
   }
+
+  // ---- Time listened ----------------------------------------------------
+  // Counted from the audio itself: each step of currentTime that the clock
+  // agrees with is time heard. A seek (a jump the clock did not take), a
+  // pause or a song stopped early adds nothing. Saved in small batches.
+  function listenBaseline() {
+    const a = el.nativeAudio;
+    listenClock.pos = a ? (a.currentTime || 0) : 0;
+    listenClock.at = performance.now();
+  }
+  function tickListenTime() {
+    const a = el.nativeAudio;
+    if (!a || !listenClock.key) return;
+    const now = performance.now();
+    const pos = a.currentTime || 0;
+    const step = pos - listenClock.pos;
+    const wall = ((now - listenClock.at) / 1000) * (a.playbackRate || 1);
+    if (!a.paused && step > 0 && step <= wall + 1.5) listenClock.pending += step;
+    listenClock.pos = pos;
+    listenClock.at = now;
+    if (listenClock.pending >= 20) flushListenTime();
+  }
+  function flushListenTime() {
+    const secs = listenClock.pending;
+    listenClock.pending = 0;
+    if (!listenClock.key || secs < 0.25) return;
+    const stats = loadPlayStats();
+    const rec = stats[listenClock.key];
+    if (!rec) return;
+    rec.seconds = Math.round(((rec.seconds || 0) + secs) * 10) / 10;
+    savePlayStats(stats);
+    if (state.currentView === 'wrapped') renderWrappedView();
+  }
+  if (el.nativeAudio) {
+    el.nativeAudio.addEventListener('timeupdate', tickListenTime);
+    el.nativeAudio.addEventListener('playing', listenBaseline);
+    el.nativeAudio.addEventListener('seeked', listenBaseline);
+    ['pause', 'ended'].forEach(t => el.nativeAudio.addEventListener(t, () => { tickListenTime(); flushListenTime(); }));
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') { tickListenTime(); flushListenTime(); } });
+  window.addEventListener('pagehide', () => { tickListenTime(); flushListenTime(); });
+
+  // Stats from before 2.1.10 added each song's full length on every play,
+  // listened to or not; those totals are not real listening time. Plays are
+  // kept, the time starts over from here.
+  (function migrateListenTime() {
+    try {
+      if (localStorage.getItem('moodex_play_stats_time') === 'heard') return;
+      const stats = loadPlayStats();
+      Object.keys(stats).forEach(k => { if (stats[k]) stats[k].seconds = 0; });
+      if (Object.keys(stats).length) savePlayStats(stats);
+      localStorage.setItem('moodex_play_stats_time', 'heard');
+    } catch (e) { }
+  })();
 
   function formatListeningTime(totalSeconds) {
     const s = Math.max(0, Math.round(Number(totalSeconds) || 0));

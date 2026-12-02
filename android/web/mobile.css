@@ -413,19 +413,68 @@ html.mx-android:not(#_):not(#__) body.perf .moodex-ctx-menu {
     margin: 0 !important;
     box-sizing: border-box;
   }
+  /* The sections: tiles of icon and name, four to a row, so each can be
+   * found by its name (icons alone left Banners, Tracks and the rest to
+   * guesswork). */
+  html.mx-android:not(#_):not(#__) .settings-nav {
+    display: grid !important;
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 6px !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-search-box { grid-column: 1 / -1; margin-bottom: 4px !important; }
   html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn {
-    flex: 1 1 0 !important;
     min-width: 0 !important;
     width: auto !important;
-    max-width: 56px !important;
-    height: 44px !important;
+    max-width: none !important;
+    height: auto !important;
+    min-height: 64px !important;
     margin: 0 !important;
-    padding: 0 !important;
+    padding: 6px 2px 5px !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: center !important;
     justify-content: center !important;
-    gap: 0 !important;
+    gap: 5px !important;
+    border-radius: 18px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--md-sys-color-on-surface-variant) !important;
+    transition: transform 0.3s var(--mx-spring, ease), color 0.2s ease !important;
   }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn > span { display: none !important; }
-  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn > svg { width: 26px !important; height: 26px !important; margin: 0 !important; }
+  /* (Startup has nothing on Android: see the hide list in section 1.) */
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn[data-cat="startup"] { display: none !important; }
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn:active { transform: scale(0.92) !important; }
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn > span {
+    display: block !important;
+    max-width: 100% !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    line-height: 1.35 !important;
+    letter-spacing: 0 !important;
+  }
+  /* The icon sits in a tinted chip that fills with the accent when its
+   * section is open (like Android's own navigation). */
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn > svg {
+    flex: 0 0 auto;
+    width: 22px !important;
+    height: 22px !important;
+    margin: 0 !important;
+    padding: 6px 14px !important;
+    border-radius: 17px !important;
+    background: color-mix(in srgb, var(--md-sys-color-primary) 12%, transparent) !important;
+    color: var(--md-sys-color-primary) !important;
+    transition: background-color 0.25s ease, color 0.25s ease, padding 0.3s var(--mx-spring, ease) !important;
+  }
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn.active { color: var(--md-sys-color-on-surface) !important; }
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn.active > span { font-weight: 700 !important; }
+  html.mx-android:not(#_):not(#__) .settings-nav > .settings-nav-btn.active > svg {
+    padding: 6px 18px !important;
+    background: var(--md-sys-color-primary) !important;
+    color: var(--md-sys-color-on-primary) !important;
+  }
   html.mx-android:not(#_):not(#__) .settings-pane,
   html.mx-android:not(#_):not(#__) .settings-hero {
     min-width: 0 !important;
@@ -1041,7 +1090,6 @@ html.mx-android:not(#_):not(#__) body.perf .moodex-ctx-menu {
    * player), the sidebar's Home icon and order (a phone has the tab bar),
    * and the audio editor docked to the playbar. */
   html.mx-android:not(#_):not(#__) .setting-item:has(#btn-bar-wave),
-  html.mx-android:not(#_):not(#__) .setting-item.progress-style-item,
   html.mx-android:not(#_):not(#__) .setting-item:has(#btn-wavy-progress),
   html.mx-android:not(#_):not(#__) .setting-item:has(#btn-progress-knob),
   html.mx-android:not(#_):not(#__) .setting-item:has(#btn-progress-bg),
@@ -1049,7 +1097,32 @@ html.mx-android:not(#_):not(#__) body.perf .moodex-ctx-menu {
   html.mx-android:not(#_):not(#__) .setting-item:has([data-adv="connected_audio"]),
   html.mx-android:not(#_):not(#__) .settings-section-title:has(+ .m3-group #btn-pick-custom-home-icon),
   html.mx-android:not(#_):not(#__) .m3-group:has(#btn-pick-custom-home-icon),
-  html.mx-android:not(#_):not(#__) .customizer-box:has(#settings-sidebar-replica) { display: none !important; }
+  html.mx-android:not(#_):not(#__) .customizer-box:has(#settings-sidebar-replica),
+  /* The blurred cover behind the desktop's rounded panel: the phone's page
+   * covers the whole screen, so it would only peek out as a band at the
+   * top and bottom edges. */
+  html.mx-android:not(#_):not(#__) #cover-bg,
+  html.mx-android:not(#_):not(#__) .setting-item:has([data-adv="cover_bg"]),
+  html.mx-android:not(#_):not(#__) .setting-item:has(#slider-cover-bg-brightness) { display: none !important; }
+
+  /* -- Style pickers (progress bar, visualizer, cover shape) ----------------
+   * On a phone they act on Now Playing. Three to a row, so each preview is
+   * big enough to read and a row's worth fits the screen. */
+  html.mx-android:not(#_):not(#__) .progress-style-item .progress-style-picker {
+    display: grid !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    margin-top: 10px !important;
+  }
+  html.mx-android:not(#_):not(#__) .progress-style-item .cover-shape-picker { grid-template-columns: repeat(4, minmax(0, 1fr)) !important; }
+  html.mx-android:not(#_):not(#__) .progress-style-item .progress-style-opt {
+    min-width: 0 !important;
+    width: auto !important;
+    border-radius: 16px !important;
+    transition: transform 0.3s var(--mx-spring, ease), background-color 0.2s ease, box-shadow 0.2s ease !important;
+  }
+  html.mx-android:not(#_):not(#__) .progress-style-item .progress-style-opt:active { transform: scale(0.94); }
+  html.mx-android:not(#_):not(#__) .progress-style-item .progress-style-opt canvas { width: 100% !important; height: auto !important; }
 
   /* -- Settings: the tab bar takes the desktop sidebar's place ------------- */
   html.mx-android:not(#_):not(#__) .ts-custom-head:has(+ #sb-layouts),
@@ -1346,9 +1419,23 @@ html.mx-android:not(#_):not(#__) body.perf {
   }
 
   /* -- The content runs under the floating bars --------------------------- */
+  /* To the screen's bottom edge: styles.css caps the desktop panel's height
+   * (window minus title bar and playbar), which left a band of whatever lies
+   * behind the page between the content and the bottom edge. */
   html.mx-android:not(#_):not(#__) .app-layout,
   html.mx-android:not(#_):not(#__) body.mx-no-track .app-layout {
     bottom: 0 !important;
+    max-height: none !important;
+    min-height: 0 !important;
+  }
+  /* One surface from edge to edge: the page, the strip behind the search and
+   * what shows past the page's edges all share the content's colour. */
+  html.mx-android:not(#_):not(#__) body {
+    --mx-page: var(--md-sys-color-surface-container-low-solid, #141518);
+  }
+  html.mx-android:not(#_):not(#__) body,
+  html.mx-android:not(#_):not(#__) .main-content-wrap {
+    background-color: var(--mx-page) !important;
   }
   html.mx-android:not(#_):not(#__) .main-content {
     padding-bottom: calc(var(--mx-bottom) + var(--mx-mini-h) + 24px) !important;
@@ -1360,7 +1447,7 @@ html.mx-android:not(#_):not(#__) body.perf {
 
   /* -- Search: a glass capsule --------------------------------------------- */
   html.mx-android:not(#_):not(#__) .top-nav {
-    background: linear-gradient(to bottom, var(--mx-bg) 45%, color-mix(in srgb, var(--mx-bg) 0%, transparent)) !important;
+    background: var(--mx-page) !important;
   }
   html.mx-android:not(#_):not(#__) .search-box {
     background: var(--mx-glass) !important;
@@ -1958,6 +2045,120 @@ html.mx-android:not(#_):not(#__) .tv-karaoke.closing .mini-queue.mq-docked.mx-ri
   animation: none !important;
   opacity: 1 !important;
 }
+
+/* ---- Sliders: a capsule for a finger (all sizes) ---------------------------
+ * The desktop slider is a thin bar with a 6px thumb, and its range input
+ * took every touch: a swipe that started on one changed it instead of
+ * scrolling. Here the input takes no touches; mobile.js reads the gesture
+ * (sideways moves it, up/down scrolls) and touch-action lets the page pan
+ * only vertically from it.
+ *
+ * Look: a 30px capsule. The fill is the accent with a grip at its end (the
+ * grip's centre is where the value is: 15px + (width - 30px) * v); it swells
+ * while held, and a bubble over the grip reads the value. */
+html.mx-android:not(#_):not(#__) .sl,
+html.mx-android:not(#_):not(#__) .hue-seg {
+  touch-action: pan-y;
+}
+html.mx-android:not(#_):not(#__) :is(.sl, .hue-seg) input[type="range"] {
+  pointer-events: none !important;
+}
+html.mx-android:not(#_):not(#__) .sl {
+  height: 36px;
+  margin: 2px 0;
+}
+html.mx-android:not(#_):not(#__) .sl input[type="range"] { height: 36px !important; opacity: 0; }
+html.mx-android:not(#_):not(#__) .sl :is(.sl-active, .sl-inactive) {
+  top: 3px;
+  height: 30px;
+  border-radius: 15px;
+  transition: top 0.3s var(--mx-spring, ease), height 0.3s var(--mx-spring, ease), border-radius 0.3s ease, background-color 0.2s ease, box-shadow 0.25s ease;
+}
+html.mx-android:not(#_):not(#__) .sl .sl-inactive {
+  left: 0;
+  right: 0;
+  width: auto;
+  background: color-mix(in srgb, var(--md-sys-color-on-surface-solid, #fff) 10%, transparent);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.18);
+}
+html.mx-android:not(#_):not(#__) .sl .sl-active {
+  z-index: 1;
+  width: calc(30px + (100% - 30px) * var(--v));
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%),
+    var(--md-sys-color-primary);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent);
+}
+/* The grip. */
+html.mx-android:not(#_):not(#__) .sl .sl-active::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  width: 4px;
+  height: 14px;
+  margin-top: -7px;
+  border-radius: 2px;
+  background: var(--md-sys-color-on-primary, #000);
+  opacity: 0.55;
+  transition: height 0.3s var(--mx-spring, ease), margin-top 0.3s var(--mx-spring, ease), opacity 0.2s ease;
+}
+/* Held: the capsule swells, the grip stands up, the bubble rises. */
+html.mx-android:not(#_):not(#__) .sl.mx-sl-drag :is(.sl-active, .sl-inactive) {
+  top: 0;
+  height: 36px;
+  border-radius: 18px;
+}
+html.mx-android:not(#_):not(#__) .sl.mx-sl-drag .sl-active {
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+}
+html.mx-android:not(#_):not(#__) .sl.mx-sl-drag .sl-active::after {
+  height: 20px;
+  margin-top: -10px;
+  opacity: 0.8;
+}
+html.mx-android:not(#_):not(#__) .mx-sl-bubble {
+  position: absolute;
+  z-index: 3;
+  left: calc(15px + (100% - 30px) * var(--v));
+  bottom: calc(100% + 6px);
+  min-width: 30px;
+  padding: 5px 10px;
+  border-radius: 13px;
+  box-sizing: border-box;
+  background: var(--md-sys-color-primary);
+  color: var(--md-sys-color-on-primary, #000);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 8px) scale(0.6);
+  transform-origin: 50% 100%;
+  transition: opacity 0.15s ease, transform 0.3s var(--mx-spring, ease);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+html.mx-android:not(#_):not(#__) .hue-seg .mx-sl-bubble { left: calc(3px + (100% - 6px) * var(--v)); }
+html.mx-android:not(#_):not(#__) .mx-sl-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  margin-left: -5px;
+  border: 5px solid transparent;
+  border-top-color: var(--md-sys-color-primary);
+}
+html.mx-android:not(#_):not(#__) :is(.sl, .hue-seg).mx-sl-drag .mx-sl-bubble {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+/* Tick marks line up with the grip; their labels keep their own width
+ * (settings caps every element at its parent's width, and a tick is 2px). */
+html.mx-android:not(#_):not(#__) .sl + .slider-ticks { --thumb-w: 30px; }
+html.mx-android:not(#_):not(#__) .slider-ticks i span { max-width: none !important; }
 
 /* Hold-to-reorder (track-sort.js): the held row lifts off the list as a
  * glass card; no text selection or callout from the long press. */
