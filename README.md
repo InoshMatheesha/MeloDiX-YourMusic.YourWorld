@@ -107,7 +107,7 @@ any external tools.
 - **High Quality mode** - a mastering chain with **Bass Depth**, **Vocal Clarity**, **High-End Air**, saturation and a limiter.
 - **Effects** - Reverb, Echo, Distortion, and independent **Speed**, **Tempo** and **Pitch** control.
 - **Volume normalization** - even out loudness across tracks, with its own limiter.
-- **Crossfade** - smooth transitions between tracks.
+- **Crossfade** - every song plays to its very end; over its last seconds the next one fades in (6 s by default).
 - **Volume gain** - push past 100% when a track is mastered quietly.
 - **Audio output device** - send playback to a specific output.
 - **Live visualizer** - pick from `bars`, `liquid`, `mirror`, `peaks`, `LED`, `neon`, `aurora` and `orbit`. Each band of the music moves on its own (bass, vocals, highs), bars jump with the beat and settle smoothly, and colours come from your theme. Under **Settings → Tracks → Visualizer & cover tuning** you can set opacity, sensitivity and smoothness, plus the playbar visualizer's **height**, **gap**, **number of bars** and **colours** (*Gradient*, *Solid* or *Rainbow*).
@@ -146,6 +146,7 @@ the GPU.
 - **Dynamic Island** - a small island at the top shows what's playing and reacts to play, pause and changes.
 - **Settings like your phone's** - a list of sections with coloured icons, each opening as its own page; Back returns to the list, and search finds any option.
 - **Your tab bar** - Home, Playlists, Queue, Wrapped and More to start with; pick up to four tabs between Home and More in **Settings → Theme → Tab bar**. Everything else is in **More**.
+- **Home you can swipe** - your recent songs and playlists in a three-row strip that scrolls sideways.
 - **Sliders made for a finger** - swipe past them to scroll, drag sideways to change them; a bubble shows the value as you go.
 - **Your styles in Now Playing** - the progress bar, visualizer and cover shape you pick in **Settings → Tracks** show in the full-screen player.
 - **Hold to reorder** - hold a song in the queue, a playlist or Liked songs and drag it; hold without moving for the song menu.
