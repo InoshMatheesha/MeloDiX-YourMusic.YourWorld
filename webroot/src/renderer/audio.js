@@ -131,6 +131,14 @@
       if (!this.graphInitialized) {
         try {
           this.mediaSource = this.ctx.createMediaElementSource(audioElement);
+          // Each player has its own gain into one mix, so a crossfade can
+          // bring one song in while the other goes out, both through the
+          // same EQ and effects. The main player is mediaSource; the outgoing
+          // song's last seconds play on a second one (crossfadeStart).
+          this.mainGain = this.ctx.createGain();
+          this.srcMix = this.ctx.createGain();
+          this.mediaSource.connect(this.mainGain);
+          this.mainGain.connect(this.srcMix);
 
           this.stdInput = this.ctx.createGain();
           this.hqInput = this.ctx.createGain();
@@ -289,7 +297,7 @@
       this._routingState = stateKey;
 
       try {
-        this.mediaSource.disconnect();
+        this.srcMix.disconnect();
         this.stdInput.disconnect();
         this.hqLimiter.disconnect();
         this.bus.disconnect();
@@ -306,9 +314,9 @@
 
       const inputNode = isHqOn ? this.hqLimiter : this.stdInput;
       if (isHqOn) {
-        this.mediaSource.connect(this.hqInput);
+        this.srcMix.connect(this.hqInput);
       } else {
-        this.mediaSource.connect(this.stdInput);
+        this.srcMix.connect(this.stdInput);
       }
 
       if (isEqOn) {
@@ -568,6 +576,197 @@
     }
 
 
+    // ---- Crossfade -------------------------------------------------------------
+    // The song plays to its very end. Some seconds before it, a second player
+    // (the "tail") takes over the rest of it at the same point, and the main
+    // player is free to start the next song: one fades out over what is left
+    // of the old song while the other fades in. Both go through the same EQ
+    // and effects. A source the tail cannot open (a live stream, an HLS
+    // blob) gets no crossfade: the song just ends and the next one starts.
+    _curve(kind, n = 64) {
+      const c = new Float32Array(n);
+      for (let i = 0; i < n; i++) {
+        const x = i / (n - 1);
+        c[i] = kind === 'in' ? Math.sin(x * Math.PI / 2) : Math.cos(x * Math.PI / 2);
+      }
+      return c;
+    }
+
+    _hold(param, at) {
+      try {
+        if (param.cancelAndHoldAtTime) param.cancelAndHoldAtTime(at);
+        else { const v = param.value; param.cancelScheduledValues(at); param.setValueAtTime(v, at); }
+      } catch (_) { try { param.cancelScheduledValues(at); } catch (_) {} }
+    }
+
+    _tailEnsure() {
+      if (this.tailEl) return true;
+      if (!this.graphInitialized || !this.ctx || !this.srcMix) return false;
+      try {
+        const t = new Audio();
+        t.preload = 'auto';
+        this.tailSource = this.ctx.createMediaElementSource(t);
+        this.tailGain = this.ctx.createGain();
+        this.tailGain.gain.value = 0;
+        this.tailSource.connect(this.tailGain);
+        this.tailGain.connect(this.srcMix);
+        t.addEventListener('ended', () => this.crossfadeStop(0));
+        this.tailEl = t;
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    // Can the tail play this element's source?
+    canCrossfade(audioElement) {
+      const src = audioElement && audioElement.currentSrc;
+      return !!(src && this.graphInitialized && !this.isLiveStream(audioElement) && !/^(blob|mediasource):/i.test(src));
+    }
+
+    // A few seconds early: open the same source on the tail, parked near the
+    // point where it will take over, so starting it then is quick.
+    crossfadeArm(audioElement, atSec) {
+      if (!this.canCrossfade(audioElement) || !this._tailEnsure()) return false;
+      const t = this.tailEl;
+      if (this._tailActive) return false;
+      const src = audioElement.currentSrc;
+      if (t.src !== src) {
+        if (audioElement.crossOrigin) t.crossOrigin = audioElement.crossOrigin;
+        else t.removeAttribute('crossorigin');
+        t.src = src;
+        t.load();
+      }
+      const park = () => { try { if (t.src === src && !this._tailActive) t.currentTime = Math.max(0, atSec); } catch (_) {} };
+      if (t.readyState >= 1) park();
+      else t.addEventListener('loadedmetadata', park, { once: true });
+      return true;
+    }
+
+    // Hand the rest of the song to the tail. endSec: where it should be
+    // silent (the song's end, or where a long outro starts). Resolves true
+    // once the tail is playing and the main player is free.
+    async crossfadeStart(audioElement, endSec) {
+      if (!this.canCrossfade(audioElement) || !this._tailEnsure() || this._tailActive) return false;
+      const t = this.tailEl;
+      const src = audioElement.currentSrc;
+      if (t.src !== src || t.readyState < 1) return false;
+      const rate = audioElement.playbackRate || 1;
+      try {
+        t.defaultPlaybackRate = rate;
+        t.playbackRate = rate;
+        t.preservesPitch = audioElement.preservesPitch;
+        t.webkitPreservesPitch = audioElement.preservesPitch;
+        t.volume = audioElement.volume;
+        t.muted = false;
+      } catch (_) {}
+      // Start a little ahead (it takes a moment to start), then line up.
+      try { t.currentTime = audioElement.currentTime + 0.08 * rate; } catch (_) { return false; }
+      this._tailActive = true;
+      const ok = await new Promise((resolve) => {
+        let done = false;
+        const finish = (v) => { if (done) return; done = true; clearTimeout(timer); t.removeEventListener('playing', onPlaying); resolve(v); };
+        const onPlaying = () => finish(true);
+        const timer = setTimeout(() => finish(!t.paused && t.readyState >= 3), 1800);
+        t.addEventListener('playing', onPlaying);
+        const p = t.play();
+        if (p && p.catch) p.catch(() => finish(false));
+      });
+      if (!ok || audioElement.currentSrc !== src || audioElement.paused) {
+        this._tailActive = false;
+        try { t.pause(); } catch (_) {}
+        return false;
+      }
+      // The two now play the same music: line them up, and swap them in a
+      // blink (80 ms), too short to hear.
+      try {
+        const drift = t.currentTime - audioElement.currentTime;
+        if (Math.abs(drift) > 0.05) {
+          t.currentTime = audioElement.currentTime + 0.03 * rate;
+          await new Promise((resolve) => {
+            const timer = setTimeout(resolve, 600);
+            t.addEventListener('seeked', () => { clearTimeout(timer); resolve(); }, { once: true });
+          });
+        }
+      } catch (_) {}
+      if (!this._tailActive || audioElement.currentSrc !== src) { this.crossfadeStop(0); return false; }
+      const ct = this.ctx.currentTime;
+      const tg = this.tailGain.gain, mg = this.mainGain.gain;
+      this._hold(tg, ct); this._hold(mg, ct);
+      tg.setValueAtTime(tg.value, ct);
+      tg.linearRampToValueAtTime(1, ct + 0.08);
+      mg.setValueAtTime(mg.value, ct);
+      mg.linearRampToValueAtTime(0, ct + 0.08);
+      // Then the old song fades out over what is left of it.
+      const end = Number.isFinite(endSec) && endSec > 0 ? Math.min(endSec, t.duration || endSec) : (t.duration || 0);
+      this._tailEnd = end;
+      const left = Math.max(0.6, (end - t.currentTime) / rate - 0.12);
+      try { tg.setValueCurveAtTime(this._curve('out'), ct + 0.1, left); } catch (_) {}
+      clearTimeout(this._tailStopTimer);
+      this._tailStopTimer = setTimeout(() => this.crossfadeStop(0), (left + 0.4) * 1000);
+      this.resumeAudioContext();
+      return true;
+    }
+
+    // The next song has started on the main player: bring it in.
+    crossfadeIn(durationSec) {
+      if (!this.mainGain || !this.ctx) return;
+      const ct = this.ctx.currentTime;
+      const mg = this.mainGain.gain;
+      this._hold(mg, ct);
+      mg.setValueAtTime(Math.min(mg.value, 0.02), ct);
+      try { mg.setValueCurveAtTime(this._curve('in'), ct + 0.01, Math.max(0.4, durationSec)); }
+      catch (_) { mg.linearRampToValueAtTime(1, ct + Math.max(0.4, durationSec)); }
+    }
+
+    // The main player at full level again (no crossfade under way).
+    crossfadeRestoreMain() {
+      if (!this.mainGain || !this.ctx) return;
+      const mg = this.mainGain.gain;
+      if (mg.value > 0.999) return;
+      const ct = this.ctx.currentTime;
+      this._hold(mg, ct);
+      mg.setValueAtTime(mg.value, ct);
+      mg.linearRampToValueAtTime(1, ct + 0.05);
+    }
+
+    // Stop the tail (a pause, a skip, or simply its end).
+    crossfadeStop(fadeSec = 0.15) {
+      clearTimeout(this._tailStopTimer);
+      const t = this.tailEl;
+      if (!t) return;
+      const wasActive = this._tailActive;
+      this._tailActive = false;
+      const park = () => {
+        if (this._tailActive) return;
+        try { t.pause(); t.removeAttribute('src'); t.load(); } catch (_) {}
+      };
+      if (wasActive && fadeSec > 0 && this.ctx && !t.paused) {
+        const ct = this.ctx.currentTime;
+        const tg = this.tailGain.gain;
+        this._hold(tg, ct);
+        tg.setValueAtTime(tg.value, ct);
+        tg.linearRampToValueAtTime(0, ct + fadeSec);
+        setTimeout(park, fadeSec * 1000 + 30);
+      } else {
+        if (this.tailGain && this.ctx) {
+          this._hold(this.tailGain.gain, this.ctx.currentTime);
+          this.tailGain.gain.setValueAtTime(0, this.ctx.currentTime);
+        }
+        park();
+      }
+    }
+
+    isCrossfading() { return !!this._tailActive; }
+
+    // Seconds of the old song still fading out (0 when none).
+    crossfadeRemaining() {
+      const t = this.tailEl;
+      if (!this._tailActive || !t || t.paused) return 0;
+      const end = Number.isFinite(this._tailEnd) ? this._tailEnd : t.duration;
+      return Math.max(0, (end - t.currentTime) / (t.playbackRate || 1));
+    }
+
     getAnalyserNode() {
       return this.analyserNode;
     }
@@ -580,6 +779,8 @@
       if (this._suspendTimer) clearTimeout(this._suspendTimer);
       this._suspendTimer = setTimeout(() => {
         this._suspendTimer = null;
+        // The old song may still be fading out while the next one loads.
+        if (this.tailEl && !this.tailEl.paused) return;
         if (this.ctx && this.ctx.state === 'running') {
           this.ctx.suspend().catch(() => {});
         }

@@ -606,7 +606,7 @@
   document.addEventListener('ended', syncPaused, true);
 
   // ---- Dynamic Island ------------------------------------------------------------
-  // Grows out of the front camera for live things only: a download in
+  // Drops in under the search bar for live things only: a download in
   // progress (whose progress otherwise sits on a button that a phone only
   // shows inside Now Playing), and a song change the user did not just tap
   // for (the next song starting by itself, or the headset / notification
@@ -637,48 +637,23 @@
       return Math.floor(sec / 60) + ':' + ('0' + (sec % 60)).slice(-2);
     }
 
-    // Where the camera is, and how big the capsule is around it.
+    // Where it sits: like the update notice, a little under the status bar
+    // and the search bar (mobile.css: --mxi-top), clear of the camera and of
+    // the status bar's strip, which takes every touch and, on some phones,
+    // draws over what sits in it. It grows from a dot at the top centre.
     function layout() {
-      var scr = window.__mxScreen || { top: 0, cutout: null };
       var W = window.innerWidth;
-      var c = scr.cutout;
-      var H, cx, top, camW;
-      var centred = c && c.w < W * 0.4 && Math.abs(c.x + c.w / 2 - W / 2) < W * 0.15;
-      if (centred) {
-        // A centre punch-hole or notch: wrap it, sharing its centre.
-        // A box that runs from the screen's edge holds the hole at its foot.
-        var fromEdge = c.y < 1 && c.h > c.w * 1.15;
-        var hole = Math.min(c.w, c.h);
-        var midY = fromEdge ? c.h - c.w / 2 : c.y + c.h / 2;
-        H = Math.max(30, Math.min(40, hole + 12));
-        cx = c.x + c.w / 2;
-        top = Math.max(2, midY - H / 2);
-        camW = Math.max(H, c.w + 12);
-      } else {
-        // No camera at the top centre: sit in the middle of the status bar.
-        var bar = scr.top || 0;
-        H = bar >= 30 ? Math.max(28, Math.min(36, bar - 6)) : 32;
-        cx = W / 2;
-        top = bar >= 30 ? (bar - H) / 2 : 6;
-        camW = H;
-      }
+      var H = 36;
       geo.h = H;
-      // The status bar takes every touch in its strip, so what is meant to be
-      // touched sits below its line: the expanded island's content starts
-      // there (the camera sits at its top, as on an iPhone), and a thin
-      // strip under the compact capsule opens it.
-      var line = scr.top || 0;
-      var padTop = Math.max(14, line - top + 8);
-      geo.eh = { track: Math.round(padTop + 112), download: Math.round(padTop + 98) };
-      root.style.setProperty('--mxi-pad-top', padTop.toFixed(1) + 'px');
-      root.style.setProperty('--mxi-line', Math.max(line, top + H).toFixed(1) + 'px');
-      // Compact: narrow enough to leave the clock and the status icons free.
-      var w = Math.max(160, Math.min(camW + 130, W * 0.48, 210));
+      var padTop = 14;
+      geo.eh = { track: padTop + 112, download: padTop + 98 };
+      root.style.setProperty('--mxi-pad-top', padTop + 'px');
+      // Compact: room for the cover and the music bars, no wider.
+      var w = Math.max(170, Math.min(W * 0.52, 230));
       var ew = Math.min(W - 16, 420);
-      root.style.setProperty('--mxi-cx', cx.toFixed(1) + 'px');
-      root.style.setProperty('--mxi-top', top.toFixed(1) + 'px');
-      root.style.setProperty('--mxi-h', H.toFixed(1) + 'px');
-      root.style.setProperty('--mxi-cam-w', camW.toFixed(1) + 'px');
+      root.style.setProperty('--mxi-cx', (W / 2).toFixed(1) + 'px');
+      root.style.setProperty('--mxi-h', H + 'px');
+      root.style.setProperty('--mxi-cam-w', H + 'px');
       root.style.setProperty('--mxi-w', w.toFixed(1) + 'px');
       root.style.setProperty('--mxi-ew', ew.toFixed(1) + 'px');
       syncShownHeight();
@@ -1042,14 +1017,30 @@
   //  - up or down: the page scrolls (touch-action lets only that through)
   //  - sideways: the slider follows the finger from its own value, not from
   //    where the finger landed, so grabbing it never makes it jump
-  //  - a tap: the value goes there, unless the page was still gliding (that
+  //  - a tap: the value glides there, unless the page was still gliding (that
   //    tap was to stop the scroll)
+  //
+  // What you see and what the app hears are two separate things:
+  //  - the fill is drawn every frame from the finger itself (not from the
+  //    stepped value), through a light spring, so it never stutters from
+  //    notch to notch. Past either end it stretches a little and springs
+  //    back; let go and it settles into the step the value landed on.
+  //  - the value goes to the app at most once a frame, and no faster than
+  //    the app can take it: some sliders re-tune the whole audio graph and
+  //    redraw the presets on every input, so the time each one takes sets
+  //    how long the next waits. The finger is never held up by it.
+  // The default value (1.00x, 0 st, 100%...) is a soft notch: the fill
+  // clicks into it as it passes, so getting back to it is easy.
   // The value rides in a bubble over the grip; ticks are felt at each step
   // (or at the ends and the default, on fine sliders).
   (function touchSliders() {
     var g = null;
     var lastScroll = 0;
     var SLOP = 7;
+    var PAD = 10;          // the grip's centre runs from PAD to width - PAD (mobile.css)
+    var DETENT = 0.022;    // how close to the default (share of the range) snaps to it
+    var STRETCH = 0.035;   // how far the fill may stretch past an end
+    var now = function () { return performance.now(); };
 
     function hostOf(t) {
       var host = t && t.closest ? t.closest('.sl, .hue-seg') : null;
@@ -1064,8 +1055,7 @@
       var step = input.step === 'any' ? 0 : num(input.step, 1);
       return { min: min, max: max > min ? max : min + 1, step: step };
     }
-    // The grip's centre runs from pad to width - pad (mobile.css).
-    function padOf(host) { return host.classList.contains('hue-seg') ? 3 : 15; }
+    function padOf(host) { return host.classList.contains('hue-seg') ? 3 : PAD; }
     function snap(input, v) {
       var L = limits(input);
       v = Math.max(L.min, Math.min(L.max, v));
@@ -1076,16 +1066,24 @@
       }
       return Math.max(L.min, Math.min(L.max, v));
     }
+    function ratio(input, v) {
+      var L = limits(input);
+      return (v - L.min) / (L.max - L.min);
+    }
     function setValue(input, v) {
       if (num(input.value, NaN) === v) return false;
       input.value = String(v);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       return true;
     }
-    function fromX(s, clientX) {
-      var L = limits(s.input), pad = padOf(s.host);
-      var span = Math.max(1, s.rect.width - pad * 2);
-      return L.min + Math.max(0, Math.min(1, (clientX - s.rect.left - pad) / span)) * (L.max - L.min);
+    // The default this slider was built with, when it is a real one (inside
+    // the range and not an end, where a notch would add nothing).
+    function defaultOf(input) {
+      var L = limits(input);
+      var d = num(input.defaultValue, NaN);
+      if (!isFinite(d) || d <= L.min || d >= L.max) return NaN;
+      if (L.step > 0 && (L.max - L.min) / L.step < 12) return NaN;
+      return d;
     }
 
     // The value as the setting shows it ("90%", "3px"), or the plain number.
@@ -1105,34 +1103,92 @@
       }
       return b;
     }
-    var paintRaf = 0;
     function paintBubble(s) {
-      if (paintRaf) return;
-      // After the app's own input handler has written the new label.
-      paintRaf = requestAnimationFrame(function () {
-        paintRaf = 0;
-        var b = bubble(s);
-        var t = label(s);
-        if (b.textContent !== t) b.textContent = t;
-      });
+      var b = bubble(s);
+      var t = label(s);
+      if (b.textContent !== t) b.textContent = t;
     }
 
     function feel(s, v) {
       var L = limits(s.input);
       var steps = L.step > 0 ? (L.max - L.min) / L.step : Infinity;
-      var def = num(s.input.defaultValue, NaN);
-      if (steps <= 26 || v === L.min || v === L.max || v === def) haptic('tick');
+      if (steps <= 26 || v === L.min || v === L.max || v === s.def) haptic('tick');
+    }
+
+    // ---- the fill: its own spring, one frame loop for all sliders ----------------
+    // Only .sl draws its fill from --v; the hue picker's thumb is the input's
+    // own and follows the value.
+    var live = [];
+    var loopRaf = 0, lastFrame = 0;
+    function animated(s) { return s.host.classList.contains('sl') && !s.host.querySelector('#volume-slider'); }
+    function animate(s, target, speed) {
+      s.target = target;
+      s.speed = speed;
+      if (live.indexOf(s) < 0) {
+        live.push(s);
+        if (animated(s)) {
+          if (s.shown == null) s.shown = num(s.host.style.getPropertyValue('--v'), ratio(s.input, num(s.input.value, 0)));
+          s.host.classList.add('mx-sl-live');
+        }
+      }
+      if (!loopRaf) { lastFrame = now(); loopRaf = requestAnimationFrame(frame); }
+    }
+    function frame(t) {
+      loopRaf = 0;
+      var dt = Math.min(0.05, Math.max(0.001, (t - lastFrame) / 1000));
+      lastFrame = t;
+      for (var i = live.length - 1; i >= 0; i--) {
+        var s = live[i];
+        if (s === g && s.mode === 'drag') commit(s, t);
+        if (animated(s)) {
+          var d = s.target - s.shown;
+          s.shown = Math.abs(d) < 0.0004 ? s.target : s.shown + d * (1 - Math.exp(-dt * s.speed));
+          // After commit(): the app's own handler has just written --v.
+          s.host.style.setProperty('--v', s.shown.toFixed(4));
+        } else {
+          s.shown = s.target;
+        }
+        if (s.shown === s.target && (s !== g || s.mode !== 'drag')) {
+          live.splice(i, 1);
+          s.host.classList.remove('mx-sl-live');
+          s.shown = null;
+        }
+      }
+      if (live.length) loopRaf = requestAnimationFrame(frame);
+    }
+
+    // ---- the value: to the app as fast as it can take it -------------------------
+    function commit(s, t) {
+      if (s.pending === s.committed || t - s.lastCommit < s.budget) return;
+      var t0 = now();
+      if (setValue(s.input, s.pending)) {
+        s.changed = true;
+        // Room for this slider's handler: a cheap one runs every frame, one
+        // that rebuilds things gets a frame or two to itself (at most ~7/s).
+        var cost = now() - t0;
+        s.budget = Math.min(140, Math.max(0, cost * 1.6 - 4));
+        paintBubble(s);
+      }
+      s.committed = s.pending;
+      s.lastCommit = t0;
     }
 
     function begin(s) {
       s.mode = 'drag';
       s.host.classList.add('mx-sl-drag');
+      s.def = defaultOf(s.input);
+      s.inDetent = s.def === s.startVal;
       paintBubble(s);
       haptic('tick');
     }
-    function finish(s, changed) {
+    function finish(s) {
+      // The last value goes now, whatever the budget said.
+      if (s.pending !== s.committed && setValue(s.input, s.pending)) s.changed = true;
+      s.committed = s.pending;
+      paintBubble(s);
       s.host.classList.remove('mx-sl-drag');
-      if (changed) s.input.dispatchEvent(new Event('change', { bubbles: true }));
+      animate(s, ratio(s.input, num(s.input.value, 0)), 16);
+      if (s.changed) s.input.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
     // Only scrolling of what holds the slider counts (not a carousel or the
@@ -1152,10 +1208,15 @@
     }, { capture: true, passive: true });
 
     document.addEventListener('touchstart', function (e) {
+      // A second finger ends a drag where it is.
+      if (g && g.mode === 'drag') finish(g);
       g = null;
       if (e.touches.length !== 1) return;
       var s = hostOf(e.target);
       if (!s) return;
+      // One gesture state per slider: a slider still settling keeps its spring.
+      var prev = s.host._mxSl;
+      if (prev) { prev.input = s.input; s = prev; } else s.host._mxSl = s;
       var t = e.touches[0];
       s.x0 = t.clientX;
       s.y0 = t.clientY;
@@ -1163,7 +1224,9 @@
       s.gliding = s.t0 - lastScroll < 250 && holds(lastScroller, s.host);
       s.rect = s.host.getBoundingClientRect();
       s.startVal = num(s.input.value, 0);
-      s.last = s.startVal;
+      s.pending = s.committed = s.startVal;
+      s.lastCommit = 0;
+      s.budget = 0;
       s.mode = 'wait';
       s.changed = false;
       g = s;
@@ -1181,29 +1244,48 @@
         dx = 0;
         begin(g);
       }
-      var L = limits(g.input), pad = padOf(g.host);
-      var span = Math.max(1, g.rect.width - pad * 2);
-      var v = snap(g.input, g.startVal + (dx / span) * (L.max - L.min));
-      if (v !== g.last) {
-        g.last = v;
-        if (setValue(g.input, v)) { g.changed = true; feel(g, v); }
-        paintBubble(g);
+      var L = limits(g.input);
+      var span = Math.max(1, g.rect.width - padOf(g.host) * 2);
+      var r = ratio(g.input, g.startVal) + dx / span;          // where the finger says, unstepped
+      var raw = L.min + Math.max(0, Math.min(1, r)) * (L.max - L.min);
+      var v = snap(g.input, raw);
+      var shownR = r;
+      // The default's notch.
+      if (isFinite(g.def) && Math.abs(raw - g.def) <= DETENT * (L.max - L.min)) {
+        v = g.def;
+        shownR = ratio(g.input, g.def);
+        if (!g.inDetent) { g.inDetent = true; haptic('tick'); }
+      } else {
+        g.inDetent = false;
       }
+      // Past an end: a little stretch that grows ever slower.
+      if (shownR > 1) shownR = 1 + STRETCH * (1 - 1 / (1 + (shownR - 1) * 6));
+      else if (shownR < 0) shownR = -STRETCH * (1 - 1 / (1 - shownR * 6));
+      if (v !== g.pending) {
+        g.pending = v;
+        if (v !== g.def || !g.inDetent) feel(g, v);
+      }
+      animate(g, shownR, 38);
     }, { capture: true, passive: true });
 
     function end(e) {
       var s = g;
       g = null;
       if (!s) return;
-      if (s.mode === 'drag') { finish(s, s.changed); return; }
+      if (s.mode === 'drag') { finish(s); return; }
       // A tap: not a scroll, not the tap that stops a glide, not a long hold.
       if (e.type !== 'touchend' || s.gliding || Date.now() - s.t0 > 600) return;
       var t = e.changedTouches && e.changedTouches[0];
       if (!t || Math.abs(t.clientX - s.x0) >= SLOP || Math.abs(t.clientY - s.y0) >= SLOP) return;
-      var v = snap(s.input, fromX(s, t.clientX));
+      var L = limits(s.input), pad = padOf(s.host);
+      var span = Math.max(1, s.rect.width - pad * 2);
+      var v = snap(s.input, L.min + Math.max(0, Math.min(1, (t.clientX - s.rect.left - pad) / span)) * (L.max - L.min));
+      if (animated(s) && s.shown == null) s.shown = ratio(s.input, s.startVal);
       if (!setValue(s.input, v)) return;
       haptic('tick');
-      // Show where it went for a moment.
+      // The fill glides to the tap instead of jumping; the bubble shows
+      // where it went for a moment.
+      animate(s, ratio(s.input, v), 13);
       s.host.classList.add('mx-sl-drag');
       paintBubble(s);
       clearTimeout(s.host._mxTap);
@@ -1240,12 +1322,14 @@
     hint('viz-style-picker', 'How the visualizer in Now Playing moves');
     hint('cover-shape-picker', 'Shape of the cover in Now Playing');
     // A shape is only drawn in Now Playing with shaped covers on there; picking
-    // one turns them on, so the choice is seen.
+    // one turns them on, so the choice is seen (Square turns them off).
     var shapes = $('cover-shape-picker');
     if (shapes) shapes.addEventListener('click', function (e) {
-      if (!e.target.closest('.cover-shape-opt')) return;
+      var opt = e.target.closest('.cover-shape-opt');
+      if (!opt) return;
       var hero = $('toggle-m3-hero-covers');
-      if (hero && !hero.classList.contains('active')) hero.click();
+      var want = opt.dataset.cover !== 'square';
+      if (hero && hero.classList.contains('active') !== want) hero.click();
     });
     var cust = $('setting-sidebar-home-customizer');
     if (cust) {
@@ -1428,6 +1512,184 @@
     return true;
   }
 
+  // ---- Settings: On/Off for the visualizer and the cover shape --------------------
+  // Each style picker gets a switch on its row. They work through the app's
+  // own toggles (Advanced > Visualizer & cover tuning), so everything else
+  // stays in step: off remembers what was chosen, on brings it back, and
+  // picking a style while off turns it on.
+  function masterSwitches() {
+    function addSwitch(pickerId, label) {
+      var picker = $(pickerId);
+      var row = picker && picker.closest('.setting-item');
+      if (!row || row.querySelector('.mx-master')) return null;
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'effect-switch-btn mx-master';
+      btn.setAttribute('role', 'switch');
+      btn.setAttribute('aria-label', label);
+      btn.innerHTML = '<span class="thumb"></span>';
+      row.classList.add('mx-has-master');
+      row.insertBefore(btn, picker);
+      return { row: row, btn: btn, picker: picker };
+    }
+    function show(sw, on) {
+      sw.btn.classList.toggle('active', on);
+      sw.btn.setAttribute('aria-checked', on ? 'true' : 'false');
+      sw.row.classList.toggle('mx-off', !on);
+    }
+    function ls(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
+    function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (_) {} }
+    function watch(ids, fn) {
+      var mo = new MutationObserver(fn);
+      ids.forEach(function (id) { var n = $(id); if (n) mo.observe(n, { attributes: true, attributeFilter: ['class'] }); });
+    }
+
+    // The visualizer in Now Playing: with no lyrics, and under lyrics.
+    var viz = addSwitch('viz-style-picker', 'Visualizer');
+    if (viz) {
+      var A = 'btn-tvk-visualizer-setting', B = 'btn-tvk-visualizer-lyrics-setting';
+      var isOn = function (id) { var n = $(id); return !!(n && n.classList.contains('active')); };
+      var set = function (id, on) { var n = $(id); if (n && n.classList.contains('active') !== on) n.click(); };
+      var vizOn = function () { return isOn(A) || isOn(B); };
+      var turnViz = function (on) {
+        if (on) {
+          var prev = (ls('mx_viz_prev') || '11').split('');
+          if (prev[0] !== '1' && prev[1] !== '1') prev = ['1', '1'];
+          set(A, prev[0] === '1'); set(B, prev[1] === '1');
+        } else {
+          lsSet('mx_viz_prev', (isOn(A) ? '1' : '0') + (isOn(B) ? '1' : '0'));
+          set(A, false); set(B, false);
+        }
+      };
+      viz.btn.addEventListener('click', function () { turnViz(!vizOn()); haptic('tick'); });
+      viz.picker.addEventListener('click', function (e) {
+        if (e.target.closest('.progress-style-opt') && !vizOn()) turnViz(true);
+      });
+      watch([A, B], function () { show(viz, vizOn()); });
+      show(viz, vizOn());
+    }
+
+    // The cover shape: Square is "off".
+    var cov = addSwitch('cover-shape-picker', 'Cover shape');
+    if (cov) {
+      var shape = function () { return ls('moodex_cover_shape') || 'morph'; };
+      var covOn = function () {
+        var hero = $('toggle-m3-hero-covers'), bar = $('toggle-m3-cover');
+        var any = (hero && hero.classList.contains('active')) || (bar && bar.classList.contains('active'));
+        return !!any && shape() !== 'square';
+      };
+      var pick = function (name) {
+        var o = cov.picker.querySelector('.cover-shape-opt[data-cover="' + name + '"]');
+        if (o) o.click();
+      };
+      var turnCov = function (on) {
+        if (on) {
+          var prev = ls('mx_cover_prev');
+          pick(prev && prev !== 'square' ? prev : 'morph');
+          var bar = $('toggle-m3-cover');
+          if (bar && !bar.classList.contains('active')) bar.click();
+        } else {
+          if (shape() !== 'square') lsSet('mx_cover_prev', shape());
+          pick('square');
+        }
+      };
+      cov.btn.addEventListener('click', function () { turnCov(!covOn()); haptic('tick'); });
+      var sync = function () { show(cov, covOn()); };
+      watch(['toggle-m3-hero-covers', 'toggle-m3-cover'], sync);
+      cov.picker.addEventListener('click', function () { setTimeout(sync, 0); });
+      sync();
+    }
+  }
+
+  // ---- Full-screen player: the time ---------------------------------------------
+  // The labels are the app's own (#tvk-time-current / -duration, which it
+  // keeps up to date and, while scrubbing, sets to the time under the
+  // finger); mobile.css shows them under the wave. This adds the time left,
+  // a tap on the length switching to it and back (remembered), and the chip
+  // that rides over the finger while scrubbing.
+  function playerTimes() {
+    var row = $('tvk-progress-row');
+    var curEl = $('tvk-time-current'), durEl = $('tvk-time-duration');
+    if (!row || !curEl || !durEl) return;
+    var KEY = 'mx_player_time_left';
+    var left = document.createElement('span');
+    left.className = 'mx-time-left';
+    left.setAttribute('role', 'button');
+    left.setAttribute('aria-label', 'Show the length');
+    row.appendChild(left);
+    var chip = document.createElement('span');
+    chip.className = 'mx-scrub-chip';
+    chip.setAttribute('aria-hidden', 'true');
+    row.appendChild(chip);
+    durEl.setAttribute('role', 'button');
+    durEl.setAttribute('aria-label', 'Show the time left');
+
+    function secs(text) {
+      var parts = String(text || '').replace(/[^0-9:]/g, '').split(':');
+      var n = 0;
+      for (var i = 0; i < parts.length; i++) n = n * 60 + (parseInt(parts[i], 10) || 0);
+      return n;
+    }
+    function clock(n) {
+      n = Math.max(0, Math.round(n));
+      var h = Math.floor(n / 3600), m = Math.floor((n % 3600) / 60), sec = n % 60;
+      return (h ? h + ':' + ('0' + m).slice(-2) : m) + ':' + ('0' + sec).slice(-2);
+    }
+    function paint() {
+      var cur = curEl.textContent;
+      if (row.classList.contains('mx-left')) {
+        var t = '-' + clock(secs(durEl.textContent) - secs(cur));
+        if (left.textContent !== t) left.textContent = t;
+      }
+      if (row.classList.contains('mx-scrub') && chip.textContent !== cur) chip.textContent = cur;
+    }
+    row.classList.toggle('mx-left', localStorage.getItem(KEY) === '1');
+    var watch = new MutationObserver(paint);
+    watch.observe(curEl, { childList: true, characterData: true, subtree: true });
+    watch.observe(durEl, { childList: true, characterData: true, subtree: true });
+    paint();
+
+    // A tap on the length: the time left, and back. Kept from the row, which
+    // would seek there.
+    function flip(e) {
+      e.stopPropagation();
+      if (e.type !== 'click') return;
+      var on = !row.classList.contains('mx-left');
+      row.classList.toggle('mx-left', on);
+      try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (_) {}
+      haptic('tick');
+      paint();
+    }
+    [durEl, left].forEach(function (n) {
+      n.addEventListener('pointerdown', flip);
+      n.addEventListener('click', flip);
+    });
+
+    // Scrubbing: the chip follows the finger.
+    var scrubbing = false;
+    function place(e) {
+      var r = row.getBoundingClientRect();
+      var x = Math.max(22, Math.min(r.width - 22, e.clientX - r.left));
+      row.style.setProperty('--mx-x', x.toFixed(1) + 'px');
+    }
+    row.addEventListener('pointerdown', function (e) {
+      if (e.target === durEl || e.target === left) return;
+      scrubbing = true;
+      place(e);
+      row.classList.add('mx-scrub');
+      // After the app has set the time under the finger.
+      requestAnimationFrame(paint);
+    });
+    row.addEventListener('pointermove', function (e) { if (scrubbing) place(e); });
+    function stop() {
+      if (!scrubbing) return;
+      scrubbing = false;
+      row.classList.remove('mx-scrub');
+    }
+    row.addEventListener('pointerup', stop);
+    row.addEventListener('pointercancel', stop);
+  }
+
   // ---- Update island: a few seconds, then away -----------------------------------
   // On the desktop the "Update available" island stays at the top of the
   // window. On a phone it would sit over the page all the time, so it shows
@@ -1480,6 +1742,8 @@
     buildTabSettings();
     if (isPhone()) buildSettingsPages();
     watchUpdateIsland();
+    playerTimes();
+    masterSwitches();
     syncBars();
     // The desktop lyrics side panel has no place on a phone (the full-screen
     // player shows the lyrics). app.js wires its buttons after an await or

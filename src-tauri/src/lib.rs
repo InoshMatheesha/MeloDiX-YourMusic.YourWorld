@@ -1200,14 +1200,40 @@ fn find_installer_asset(release: &serde_json::Value) -> Option<(String, String)>
     })
 }
 
+// The newest release that has a Windows installer in it. Windows and Android
+// are released separately: a release with only APKs (an Android update) is
+// not an update for this app, so it is skipped rather than announced, and the
+// newest release that does carry a setup.exe is the one compared.
 fn fetch_latest_release() -> Result<serde_json::Value, String> {
-    let url = format!("https://api.github.com/repos/{UPDATE_REPO}/releases/latest");
+    let url = format!("https://api.github.com/repos/{UPDATE_REPO}/releases?per_page=30");
     let res = ureq::get(&url)
         .set("User-Agent", "Melodix-Updater")
         .timeout(std::time::Duration::from_secs(12))
         .call()
         .map_err(|e| e.to_string())?;
-    res.into_json::<serde_json::Value>().map_err(|e| e.to_string())
+    let list = res.into_json::<serde_json::Value>().map_err(|e| e.to_string())?;
+    let mut best: Option<serde_json::Value> = None;
+    let mut best_ver = String::new();
+    for r in list.as_array().cloned().unwrap_or_default() {
+        let skip = r.get("draft").and_then(|v| v.as_bool()).unwrap_or(false)
+            || r.get("prerelease").and_then(|v| v.as_bool()).unwrap_or(false)
+            || find_installer_asset(&r).is_none();
+        if skip {
+            continue;
+        }
+        let ver = release_version(&r);
+        if best.is_none() || version_newer(&ver, &best_ver) {
+            best_ver = ver;
+            best = Some(r);
+        }
+    }
+    best.ok_or_else(|| "no Windows release found".to_string())
+}
+
+// "v2.1.14" -> "2.1.14" (also "windows-v2.1.14" and the like).
+fn release_version(release: &serde_json::Value) -> String {
+    let tag = release.get("tag_name").and_then(|v| v.as_str()).unwrap_or("");
+    tag.trim_start_matches(|c: char| !c.is_ascii_digit()).to_string()
 }
 
 /// Checks GitHub for a newer release and emits the event the renderer listens for:
@@ -1224,8 +1250,7 @@ async fn check_for_updates(app: tauri::AppHandle, state: tauri::State<'_, AppSta
 
     match result {
         Ok(release) => {
-            let tag = release.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-            let version = tag.trim_start_matches(['v', 'V']).to_string();
+            let version = release_version(&release);
             if version_newer(&version, &current) {
                 let asset = find_installer_asset(&release);
                 let info = serde_json::json!({
@@ -1257,8 +1282,7 @@ async fn check_for_updates(app: tauri::AppHandle, state: tauri::State<'_, AppSta
 fn background_check_for_updates(app: &tauri::AppHandle) {
     let current = app.package_info().version.to_string();
     let Ok(release) = fetch_latest_release() else { return };
-    let tag = release.get("tag_name").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    let version = tag.trim_start_matches(['v', 'V']).to_string();
+    let version = release_version(&release);
     if !version_newer(&version, &current) {
         return;
     }

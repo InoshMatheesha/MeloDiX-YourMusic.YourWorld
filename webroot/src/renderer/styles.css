@@ -9691,9 +9691,15 @@ body:not(.m3-hero-covers-on) #right-panel-fallback {
   clip-path: none !important;
   border-radius: var(--md-shape-corner-l) !important;
 }
-body:not(.m3-hero-covers-on) #tv-cover {
+body:not(.m3-hero-covers-on) #tv-cover,
+body.cover-shape-square #tv-cover {
   clip-path: none !important;
   border-radius: 28px !important;
+}
+body.cover-shape-square #right-panel-cover,
+body.cover-shape-square #right-panel-fallback {
+  clip-path: none !important;
+  border-radius: var(--md-shape-corner-l) !important;
 }
 
 #playlist-detail-title.playlist-inline-editable, #playlist-detail-desc.playlist-inline-editable { border: 1.5px solid transparent; border-radius: 12px; padding: 4px 10px; margin: -4px -10px; outline: none; cursor: text; width: fit-content; max-width: 100%; transition: border-color 220ms ease, background-color 220ms ease, box-shadow 220ms ease; }

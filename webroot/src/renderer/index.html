@@ -1874,10 +1874,13 @@
 
                   <div class="setting-item">
                     <div class="setting-item-top">
-                      <span class="setting-name">Crossfade</span>
-                      <span class="setting-value" id="val-crossfade">Off</span>
+                      <div style="display: flex; flex-direction: column; gap: 2px;">
+                        <span class="setting-name">Crossfade</span>
+                        <span class="setting-desc" style="font-size: calc(12px * var(--font-scale, 1)); color: var(--md-sys-color-outline);">Every song plays to its very end; over its last seconds the next one fades in</span>
+                      </div>
+                      <span class="setting-value" id="val-crossfade">6s</span>
                     </div>
-                    <input type="range" class="pill-range" id="slider-crossfade" min="0" max="12" step="1" value="0">
+                    <input type="range" class="pill-range" id="slider-crossfade" min="0" max="12" step="1" value="6">
                     <div class="setting-hints"><span>Off</span><span>6s</span><span>12s</span></div>
                   </div>
 
@@ -3115,7 +3118,7 @@
                       <div class="mx-sleeve-meta">
                         <span class="mx-sleeve-kicker">Melodix Records</span>
                         <span class="mx-sleeve-title">Melodix</span>
-                        <span class="mx-sleeve-sub" id="about-version">Version 2.1.12</span>
+                        <span class="mx-sleeve-sub" id="about-version">Version 2.1.13</span>
                       </div>
                     </div>
                   </div>
@@ -3179,7 +3182,7 @@
                   </svg>
                   Melodix made by MoOdY69...
                 </span>
-                <span class="settings-version-tag">v2.1.12</span>
+                <span class="settings-version-tag">v2.1.13</span>
               </div>
             </div>
           </div>

@@ -2222,7 +2222,7 @@ async function prefetchTrack(trackUrl, trackId, platform) {
     let streamUrl = null;
     if (platform === 'soundcloud' || (trackUrl && trackUrl.includes('soundcloud.com'))) {
       streamUrl = await fetchDirectSoundCloudStreamServer(trackUrl || cleanId, '');
-    } else if (cleanId && /^[a-zA-Z0-9_-]{11}$/.test(cleanId) && !/^(cand_|dz_|it_|sp_|ym_)/i.test(cleanId)) {
+    } else if (cleanId && /^[a-zA-Z0-9_-]{11}$/.test(cleanId) && !/^(?:cand|dz|it|sp|ym)[_-]/i.test(cleanId)) {
       // (An imported id such as "dz_12345678" is also 11 characters; it is not a video.)
       // Must follow the same policy as handleStreamInfo. Prefetching via the
       // InnerTube path would fill the cache with a single-use URL, and the
@@ -2635,7 +2635,7 @@ function parseYtmRadio(json) {
 }
 
 async function getSongRadio({ id, title, artist, exclude = [], queued = [], limit = 25 }) {
-  let videoId = /^[A-Za-z0-9_-]{11}$/.test(String(id || '')) ? String(id) : '';
+  let videoId = (/^[A-Za-z0-9_-]{11}$/.test(String(id || '')) && !/^(?:cand|dz|it|sp|ym)[_-]/i.test(String(id))) ? String(id) : '';
   // SoundCloud / local seeds have no YouTube id: map them to the closest
   // YouTube Music song first, then take its mix.
   if (!videoId && (title || artist)) {
@@ -3085,37 +3085,127 @@ async function handleHomeShelf(req, res, parsedUrl) {
   send(body);
 }
 
+// "Trending in Sri Lanka": built from Sinhala YouTube searches. The iTunes LK
+// storefront chart is mostly English / Hindi, so it is not used here.
+const SL_SINHALA = /[඀-෿]/;
+const SL_TAMIL = /[஀-௿]/;
+const SL_DEVANAGARI = /[ऀ-ॿ]/;
+const SL_NOT_A_SONG = /collection|non\s*-?stop|playlist|mashup|jukebox|medley|\bvol\.?\s*\d|\bep\s*\d|episode|teledrama|karaoke|without voice|8d audio|slowed|reverb|\bshorts?\b|#shorts|පැයක්|එක\s*දිගට|tiktok|reaction|live show|full show|interview|පාඩම|lesson|tutorial|chords|guitar|cover version/i;
+const SL_HINT = /sinhala|sri\s*lanka|lankan|\bsl\b|sindu|sinduwa|manoparakata/i;
+const SL_FOREIGN = /hindi|bollywood|punjabi|tamil nadu|kollywood|telugu|malayalam|bhojpuri|arijit|k-?pop/i;
+
+function slCleanTitle(raw, channel) {
+  let t = String(raw || '').replace(/\s+/g, ' ').trim();
+  let artist = String(channel || '').replace(/\s+and \d+ more$/i, '').replace(/\s+and\s+.+$/i, '').replace(/\s*-\s*Topic$/i, '').trim();
+  const chKey = artist.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 6);
+  const isChannel = (x) => !!chKey && x.toLowerCase().replace(/[^a-z0-9]/g, '').includes(chKey);
+  const songish = (x) => SL_SINHALA.test(x) || SL_TAMIL.test(x) || /\((?!\s*\d{4}\s*\))[^)]+\)/.test(x);
+  const personish = (x) => /\b(?:ft|feat)\.?\s|\s[x&]\s|,/i.test(x);
+  // "Song | Artist | Official Music Video": keep the part that is the song.
+  const bar = t.split('|').map(x => x.trim()).filter(x => x && !/^(?:official|lyric|music video|audio|video|new song|hd)\b/i.test(x));
+  let others = [];
+  if (bar.length > 1) t = bar.find(x => /\s[-–]\s/.test(x)) || bar.find(songish) || bar.find(x => !isChannel(x)) || bar[0];
+  others = bar.filter(x => x !== t).map(x => x.toLowerCase());
+  t = t.replace(/\((?:official|lyric|music|audio|video)[^)]*\)/gi, '')
+    .replace(/\[(?:official|lyric|music|audio|video)[^\]]*\]/gi, '')
+    .replace(/\bofficial\s+(?:music\s+)?(?:video|audio|lyric(?:s)?\s*video)\b/gi, '')
+    .replace(/\blyric(?:s)?\s*video\b/gi, '').replace(/\bnew\s+(?:sinhala\s+)?(?:rap\s+)?song\s*\d{0,4}\b/gi, '').replace(/\s*\[[^\]]*\]\s*/g, ' ').replace(/\(\s*\d{4}\s*\)|\b20\d\d\b/g, '')
+    .replace(/\s+ft\.?\s+@\S+/gi, '').replace(/@\S+/g, '')
+    .replace(/\s{2,}/g, ' ').replace(/[\s\-–|]+$/, '').trim();
+  const dash = t.match(/^(.{2,80}?)\s+[-–]\s+(.{2,})$/);
+  if (dash) {
+    const L = dash[1].trim(), R = dash[2].trim();
+    const sL = songish(L), sR = songish(R);
+    if (sL && sR) { /* "Name - සිංහල නම": one song, two spellings */ }
+    else if (/^\(\s*[^)]*\)$/.test(R)) { t = L + ' ' + R; } // "Name - (සිංහල නම)": the same title in Sinhala
+    else if (sR && !sL) { artist = L; t = R; }
+    else if (sL && !sR) { t = L; artist = R; }
+    else if (others.some(o => o.includes(R.toLowerCase())) && !others.some(o => o.includes(L.toLowerCase()))) { t = L; artist = R; }
+    else if (others.some(o => o.includes(L.toLowerCase())) && !others.some(o => o.includes(R.toLowerCase()))) { artist = L; t = R; }
+    else if (personish(R) && !personish(L)) { t = L; artist = R; }
+    else if (personish(L) && !personish(R)) { artist = L; t = R; }
+    else if (isChannel(R) && !isChannel(L)) { t = L; artist = R; }
+    else { artist = L; t = R; }
+  }
+  artist = artist.split('|')[0].replace(/\[[^\]]*\]/g, '').replace(/\s+ft\.?\s+@\S+/gi, '').replace(/@\S+/g, '').trim();
+  return { title: t || String(raw || ''), artist: artist || 'Sri Lankan artist' };
+}
+
+async function fetchSriLankaTrending() {
+  const year = new Date().getFullYear();
+  const queries = [
+    'ytsearch30:trending sinhala songs this week',
+    'ytsearch30:sinhala new songs ' + year,
+    'ytsearch25:new sinhala song official music video ' + year,
+    'ytsearch20:sinhala hit songs ' + year + ' viral'
+  ];
+  const runOne = (q) => executeYtDlp(['--no-config', '--flat-playlist', '-J', '--no-warnings', q], 15000)
+    .then(raw => { try { const j = JSON.parse(raw); return Array.isArray(j?.entries) ? j.entries : []; } catch (_) { return []; } })
+    .catch(() => []);
+  // Phones start a Python process per search: two at a time keeps it light.
+  let lists;
+  if (IS_ANDROID) {
+    lists = [...await Promise.all(queries.slice(0, 2).map(runOne)), ...await Promise.all(queries.slice(2).map(runOne))];
+  } else {
+    lists = await Promise.all(queries.map(runOne));
+  }
+  const seenId = new Set(), seenName = new Set(), out = [];
+  // Interleave the searches so no single query decides the order, then rank by views.
+  const max = Math.max(0, ...lists.map(l => l.length));
+  for (let i = 0; i < max; i++) {
+    for (let q = 0; q < lists.length; q++) {
+      const item = lists[q][i];
+      if (!item || !item.id || seenId.has(item.id)) continue;
+      const title = String(item.title || '');
+      const channel = String(item.channel || item.uploader || '');
+      const dur = Number(item.duration) || 0;
+      if (dur && (dur < 100 || dur > 480)) continue;
+      if (SL_DEVANAGARI.test(title) || SL_FOREIGN.test(title + ' ' + channel)) continue;
+      if (SL_NOT_A_SONG.test(title)) continue;
+      const yr = (title.match(/\b(20\d\d)\b/) || [])[1];
+      if (yr && Number(yr) < year - 1) continue; // an old song, not this week's
+      if (/^\s*(?:new|best|top|latest)?\s*sinhala\s+(?:rap\s+)?songs?\b[\s\d]*$/i.test(title) || /vlog/i.test(channel)) continue;
+      if (!SL_SINHALA.test(title) && !SL_HINT.test(title + ' ' + channel) && !SL_TAMIL.test(title)) continue;
+      seenId.add(item.id);
+      const c = slCleanTitle(title, channel);
+      const nameKey = c.title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+      if (!nameKey || seenName.has(nameKey)) continue;
+      seenName.add(nameKey);
+      const thumb = 'https://i.ytimg.com/vi/' + item.id + '/hqdefault.jpg';
+      out.push({
+        id: item.id,
+        title: c.title,
+        artist: c.artist,
+        thumbnail: thumb,
+        cover: thumb,
+        duration: dur,
+        views: Number(item.view_count) || 0,
+        order: out.length,
+        platform: 'ytmusic',
+        url: 'https://www.youtube.com/watch?v=' + item.id
+      });
+    }
+  }
+  // Views when known (flat search sometimes omits them), search order otherwise.
+  out.sort((x, y) => (y.views - x.views) || (x.order - y.order));
+  return out.slice(0, 30).map(({ views, order, ...t }) => t);
+}
+
 async function handleTrending(req, res) {
-  if (serverTrendingCache.tracks.length > 0 && Date.now() - serverTrendingCache.ts < 2 * 3600 * 1000) {
+  if (serverTrendingCache.tracks.length > 0 && Date.now() - serverTrendingCache.ts < 3 * 3600 * 1000) {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({ success: true, tracks: serverTrendingCache.tracks }));
     return;
   }
-  // Sri Lankan trending: local iTunes chart first, then a Sinhala/Sri Lanka search fallback
-  let tracks = await fetchItunesTopSongs(24, 'lk');
-  if (!tracks || tracks.length === 0) {
-    try {
-      const raw = await executeYtDlp(['--no-config', '--flat-playlist', '-J', '--no-warnings', 'ytsearch25:trending sinhala songs sri lanka 2026'], 12000);
-      const parsed = JSON.parse(raw);
-      const entries = Array.isArray(parsed?.entries) ? parsed.entries : [];
-      tracks = entries.map(item => ({
-        id: item.id || '',
-        title: item.title || 'Untitled',
-        artist: item.uploader || item.channel || 'Unknown artist',
-        thumbnail: (item.thumbnails && item.thumbnails.length) ? item.thumbnails[item.thumbnails.length - 1].url : (item.id ? 'https://i.ytimg.com/vi/' + item.id + '/hqdefault.jpg' : ''),
-        cover: (item.thumbnails && item.thumbnails.length) ? item.thumbnails[item.thumbnails.length - 1].url : (item.id ? 'https://i.ytimg.com/vi/' + item.id + '/hqdefault.jpg' : ''),
-        duration: Number(item.duration) || 0,
-        platform: 'ytmusic',
-        url: item.id ? 'https://www.youtube.com/watch?v=' + item.id : (item.url || '')
-      })).filter(t => t.title && (t.id || t.artist));
-    } catch (_) { tracks = []; }
-  }
-  if (tracks && tracks.length > 0) {
+  let tracks = [];
+  try { tracks = await fetchSriLankaTrending(); } catch (_) { tracks = []; }
+  if (tracks.length > 0) {
     serverTrendingCache = { ts: Date.now(), tracks };
-    boundMap(serverTrendingCache, 35);
+  } else if (serverTrendingCache.tracks.length > 0) {
+    tracks = serverTrendingCache.tracks; // keep yesterday's list over an empty one
   }
   res.writeHead(200, { 'Content-Type': 'application/json' });
-  res.end(JSON.stringify({ success: true, tracks: tracks || [] }));
+  res.end(JSON.stringify({ success: tracks.length > 0, tracks }));
 }
 
 function scoreImportedCandidate(targetTitle, targetArtist, targetDur, cand) {
@@ -3352,11 +3442,16 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   const forceYtDlp = Boolean(parsedUrl.query && parsedUrl.query.forceYtDlp === '1');
   const quality = (parsedUrl.query && parsedUrl.query.quality) || 'medium';
   const queryQ = (parsedUrl.query && parsedUrl.query.q) ? String(parsedUrl.query.q).trim() : '';
+  // A video the player just failed on: pick any other upload of the song.
+  const avoidId = String((parsedUrl.query && parsedUrl.query.avoid) || '').trim();
+  const notAvoided = (it) => !avoidId || !it || !it.cand || it.cand.id !== avoidId;
   let cleanId = cleanTrackId(trackId);
   if (!cleanId && trackUrl && trackUrl.includes('v=')) {
     cleanId = cleanTrackId(trackUrl.split('v=')[1].split('&')[0]);
   }
-  const isRealYtId = /^[a-zA-Z0-9_-]{11}$/.test(cleanId) && !/^(cand_|dz_|it_|sp_|ym_)/i.test(cleanId);
+  // Chart / import ids ("it-28458050", "dz_12345678") can be 11 characters
+  // too; they are only YouTube ids when the track's URL says so.
+  const isRealYtId = /^[a-zA-Z0-9_-]{11}$/.test(cleanId) && (!/^(?:cand|dz|it|sp|ym)[_-]/i.test(cleanId) || String(trackUrl || '').includes('v=' + cleanId));
   if (!isRealYtId && trackUrl && /cand_|dz_|it_|sp_|ym_/i.test(trackUrl)) {
     trackUrl = '';
   }
@@ -3534,7 +3629,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
       try {
         const ytmHits = await ytmusicSearch(q);
         if (Array.isArray(ytmHits) && ytmHits.length > 0) {
-          const scored = rankImportMatches(title, artist, duration, ytmHits);
+          const scored = rankImportMatches(title, artist, duration, ytmHits).filter(notAvoided);
           const bestHit = scored[0]?.cand;
           if (bestHit && bestHit.id) {
             streamUrl = await fetchDirectYoutubeStreamServer(bestHit.id, quality);
@@ -3611,7 +3706,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytmCandidates = await ytmusicSearch(q);
           if (Array.isArray(ytmCandidates) && ytmCandidates.length > 0) {
-            const scored = rankImportMatches(title, artist, duration, ytmCandidates);
+            const scored = rankImportMatches(title, artist, duration, ytmCandidates).filter(notAvoided);
             for (const item of scored) {
               streamUrl = await resolveYtCandidateStream(item.cand.id);
               if (streamUrl) {
@@ -3628,7 +3723,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytCandidates = await directYoutubeSearch(q, false, 15);
           if (Array.isArray(ytCandidates) && ytCandidates.length > 0) {
-            const scored = rankImportMatches(title, artist, duration, ytCandidates);
+            const scored = rankImportMatches(title, artist, duration, ytCandidates).filter(notAvoided);
             for (const item of scored) {
               streamUrl = await resolveYtCandidateStream(item.cand.id);
               if (streamUrl) {
@@ -3662,7 +3757,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytmCandidates = await ytmusicSearch(q);
           if (Array.isArray(ytmCandidates) && ytmCandidates.length > 0) {
-            const scored = rankImportMatches(title, artist, duration, ytmCandidates);
+            const scored = rankImportMatches(title, artist, duration, ytmCandidates).filter(notAvoided);
             for (const item of scored) {
               streamUrl = await resolveYtCandidateStream(item.cand.id);
               if (streamUrl) {
@@ -3692,7 +3787,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytmCandidates = await ytmusicSearch(q);
           if (Array.isArray(ytmCandidates) && ytmCandidates.length > 0) {
-            const scored = rankImportMatches(title, artist, duration, ytmCandidates);
+            const scored = rankImportMatches(title, artist, duration, ytmCandidates).filter(notAvoided);
             for (const item of scored) {
               if (!forceYtDlp) {
                 try {
@@ -3722,7 +3817,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
         try {
           const ytCandidates = await directYoutubeSearch(q, false, 15);
           if (Array.isArray(ytCandidates) && ytCandidates.length > 0) {
-            const scored = rankImportMatches(title, artist, duration, ytCandidates);
+            const scored = rankImportMatches(title, artist, duration, ytCandidates).filter(notAvoided);
             for (const item of scored) {
               if (!forceYtDlp) {
                 try {
@@ -3838,7 +3933,7 @@ async function handleStreamInfo(req, res, trackUrl, trackId, platform = 'youtube
   // The disk copy is stored under cleanId, so download exactly that video. When
   // a lookup replaced the id, trackUrl still pointed at the old video, and its
   // audio was then cached (and replayed for good) under the new song's id.
-  const autoCacheUrl = (/^[a-zA-Z0-9_-]{11}$/.test(cleanId) && !/^(cand_|dz_|it_|sp_|ym_)/i.test(cleanId))
+  const autoCacheUrl = (/^[a-zA-Z0-9_-]{11}$/.test(cleanId) && !/^(?:cand|dz|it|sp|ym)[_-]/i.test(cleanId))
     ? `https://www.youtube.com/watch?v=${cleanId}`
     : trackUrl;
   scheduleAutoCache(autoCacheUrl, cleanId, platform, meta);

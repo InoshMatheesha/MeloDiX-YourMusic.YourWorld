@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
@@ -80,11 +81,21 @@ object Updater {
     fun check(silent: Boolean) {
         thread(name = "melodix-update") {
             try {
-                val conn = get("https://api.github.com/repos/$REPO/releases/latest")
-                val release = conn.inputStream.use { JSONObject(it.readBytes().toString(Charsets.UTF_8)) }
-                val version = release.optString("tag_name").trimStart('v', 'V')
-                val apk = pickApk(release)
-                if (apk != null && newer(version, MelodixRuntime.versionName)) {
+                // Windows and Android are released separately: the newest
+                // release that has an APK in it is this app's, and one with
+                // only a Windows installer is not an update here.
+                val conn = get("https://api.github.com/repos/$REPO/releases?per_page=30")
+                val list = conn.inputStream.use { JSONArray(it.readBytes().toString(Charsets.UTF_8)) }
+                var release: JSONObject? = null
+                var version = ""
+                for (k in 0 until list.length()) {
+                    val r = list.optJSONObject(k) ?: continue
+                    if (r.optBoolean("draft") || r.optBoolean("prerelease") || pickApk(r) == null) continue
+                    val v = r.optString("tag_name").dropWhile { !it.isDigit() }
+                    if (release == null || newer(v, version)) { release = r; version = v }
+                }
+                val apk = release?.let { pickApk(it) }
+                if (release != null && apk != null && newer(version, MelodixRuntime.versionName)) {
                     val i = JSONObject()
                         .put("version", version)
                         .put("releaseNotes", release.optString("body"))

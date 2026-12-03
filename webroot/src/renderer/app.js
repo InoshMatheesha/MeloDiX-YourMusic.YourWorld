@@ -3489,6 +3489,9 @@ document.addEventListener('DOMContentLoaded', async () => {
       // every refresh doubled the visualizer cost with no visible difference.
       const frameGap = document.body.classList.contains('perf') ? 33 : 12;
       if (timestamp >= lastFrameTime && timestamp - lastFrameTime < frameGap) return;
+      // A finger is moving a song in a list: the visualizer holds its last
+      // frame until the drop, so the row gets every frame (track-sort.js).
+      if (window.__mxSorting) return;
       lastFrameTime = timestamp;
 
       // Visibility checks use offsetParent, which forces a style recalc; reading
@@ -4389,7 +4392,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   function songOnlyVideoId(track) {
     if (!track || track.platform === 'local' || track.platform === 'soundcloud' || track.isDownload) return '';
     const id = String(track.id || '');
-    if (/^[A-Za-z0-9_-]{11}$/.test(id) && !/^(cand_|dz_|it_|sp_|ym_)/i.test(id)) return id;
+    if (/^[A-Za-z0-9_-]{11}$/.test(id) && !/^(?:cand|dz|it|sp|ym)[_-]/i.test(id)) return id;
     const m = String(track.url || '').match(/[?&]v=([A-Za-z0-9_-]{11})/);
     return m ? m[1] : '';
   }
@@ -4419,6 +4422,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       const s = songOnly.segments[i];
       if (songOnly.allowed.has(i) || cur < s.start - 0.05 || cur >= s.end - 0.3) continue;
       const kind = s.start < 1 ? 'intro' : (dur > 0 && s.end >= dur - 1.5 ? 'outro' : 'talking part');
+      // An outro is never cut: a short one is the song's own ending and
+      // plays; a long one (a skit after the music) is where the crossfade
+      // to the next song starts (songOnlyOutroStart, timeupdate).
+      if (kind === 'outro') continue;
       if (songOnly.toasted !== songOnly.key + i) {
         songOnly.toasted = songOnly.key + i;
         showToast(`Song only: skipped ${Math.round(s.end - s.start)}s ${kind}`, 'info', 2500);
@@ -4437,6 +4444,20 @@ document.addEventListener('DOMContentLoaded', async () => {
       return true;
     }
     return false;
+  }
+
+  // Where a long non-music outro starts (a skit or talk after the song, 20 s
+  // or more), or null: the song "ends" there and the crossfade starts.
+  function songOnlyOutroStart(dur) {
+    const a = el.nativeAudio;
+    if (!a || !songOnly.segments.length || !songOnlyEnabled() || !(dur > 0)) return null;
+    if (songOnlyVideoId(state.currentTrack) !== songOnly.key) return null;
+    for (let i = 0; i < songOnly.segments.length; i++) {
+      const s = songOnly.segments[i];
+      if (songOnly.allowed.has(i) || s.start < 1 || s.end < dur - 1.5) continue;
+      if (s.end - s.start >= 20) return s.start;
+    }
+    return null;
   }
 
   // Read every animation frame: cached and only re-parsed after a write.
@@ -4528,6 +4549,15 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   let crossfadeTriggered = false;
   let crossfadeFadeInPending = false;
+  let crossfadeInSecs = 0;
+  let crossfadeArmed = false;
+  let outroHandled = false;
+  // Crossfade length in seconds (Settings > Playback); 6 s unless set.
+  function crossfadeSecs() {
+    const v = lsGet('moodex_crossfade');
+    const n = parseInt(v == null || v === '' ? '6' : v, 10);
+    return Number.isFinite(n) ? Math.max(0, Math.min(12, n)) : 6;
+  }
   let currentAlbumPlayRunId = 0;
 
   function pushPlayHistory(track) {
@@ -4749,7 +4779,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   async function playTrack(track, queueList = null, startIndex = -1, context = null) {
-    if (track) track._errorRetryStage = 0;
+    if (track) { track._errorRetryStage = 0; track._resumeAt = 0; track._lastErrAt = 0; }
     if (track && track.artist) track.artist = stripYoutubeTopic(track.artist);
     preloadedTrack10sFired = false;
     lastDisplayedSec = -1;
@@ -4790,6 +4820,12 @@ document.addEventListener('DOMContentLoaded', async () => {
       state.isRadioQueue = false;
     }
     crossfadeTriggered = false;
+    crossfadeArmed = false;
+    outroHandled = false;
+    if (!crossfadeFadeInPending && audioEngine && audioEngine.crossfadeStop) {
+      audioEngine.crossfadeStop(0.25);
+      audioEngine.crossfadeRestoreMain();
+    }
     state.nextTrackPrefetched = false;
     initAudioContext();
     el.nativeAudio.preload = 'auto';
@@ -7108,6 +7144,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   function openTvKaraoke() {
+    if (typeof m3cHeroSnap === 'function') m3cHeroSnap();
     if (!el.tvKaraoke || !el.lyricsContainer) return;
     if (state.isTvKaraokeOpen) return;
     state.isTvKaraokeOpen = true;
@@ -8072,6 +8109,8 @@ document.addEventListener('DOMContentLoaded', async () => {
   function pauseSmooth() {
     const curToken = ++smoothFadeToken;
     isPauseFading = true;
+    // A song still fading out under the next one goes quiet with it.
+    if (audioEngine && audioEngine.crossfadeStop) audioEngine.crossfadeStop(0.12);
     frozenCurTime = (el.nativeAudio && Number.isFinite(el.nativeAudio.currentTime)) ? el.nativeAudio.currentTime : 0;
     state.isPlaying = false;
     document.body.classList.remove('is-playing');
@@ -8238,7 +8277,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function autoplayTrending() {
     try {
       let tracks = [];
-      const cached = (typeof safeJson === 'function') ? safeJson('moodex_trending_cache', null) : null;
+      const cached = (typeof safeJson === 'function') ? safeJson('moodex_trending_cache_v2', null) : null;
       if (cached && Array.isArray(cached.tracks)) tracks = cached.tracks;
       if (!tracks.length) {
         const port = state.serverPort || 38472;
@@ -8417,44 +8456,93 @@ document.addEventListener('DOMContentLoaded', async () => {
         return;
       }
       const currentSrc = el.nativeAudio.src || '';
-      const retryStage = cur._errorRetryStage || 0;
+      let retryStage = cur._errorRetryStage || 0;
+      // Played fine for a while since the last hiccup: start the ladder over.
+      const errNow = Date.now();
+      if (cur._lastErrAt && errNow - cur._lastErrAt > 30000) retryStage = 0;
+      cur._lastErrAt = errNow;
       const myToken = state.loadToken;
+      const audio = el.nativeAudio;
+      // A stream that dies part-way (expired URL, network blip) picks up where
+      // it stopped instead of starting the song again.
+      const pos = Number(audio.currentTime) || 0;
+      if (pos > 2 && isFinite(pos)) cur._resumeAt = pos;
+      const resumeAt = cur._resumeAt || 0;
+      const reload = (src, keepPos) => {
+        if (myToken !== state.loadToken) return;
+        if (keepPos && resumeAt > 2) {
+          audio.addEventListener('loadedmetadata', () => {
+            if (myToken !== state.loadToken) return;
+            try { if (!audio.duration || resumeAt < audio.duration - 1) audio.currentTime = resumeAt; } catch (_) { }
+          }, { once: true });
+        }
+        audio.src = src;
+        playSmooth();
+      };
+      const port = state.serverPort;
+      const qQuality = encodeURIComponent(localStorage.getItem('moodex_audio_quality') || 'medium');
+      const qSearch = encodeURIComponent(cur.searchQuery || ((cur.artist ? cur.artist + ' - ' : '') + (cur.title || '')));
+      const streamInfo = async (extra) => {
+        const r = await fetch(`http://127.0.0.1:${port}/api/stream-info?platform=${encodeURIComponent(cur.platform || state.platform)}&title=${encodeURIComponent(cur.title || '')}&artist=${encodeURIComponent(cur.artist || '')}&duration=${encodeURIComponent(cur.duration || 0)}&quality=${qQuality}&q=${qSearch}&forceYtDlp=1${extra}`);
+        return r.json();
+      };
+      // Quiet "finding another source" hint while the retries run.
+      if (retryStage >= 1 && el.trackLoadingOverlay) el.trackLoadingOverlay.classList.remove('hidden');
+      updatePlayPauseButton(true, true);
 
+      // 1. Same stream, through the local proxy.
       if (retryStage === 0 && currentSrc && !currentSrc.includes('/api/audio-proxy') && !currentSrc.includes('127.0.0.1')) {
         cur._errorRetryStage = 1;
-        const vidForProxy = cur._ytId || (/^[A-Za-z0-9_-]{11}$/.test(String(cur.id || '')) ? cur.id : '');
-        const proxied = `http://127.0.0.1:${state.serverPort}/api/audio-proxy?url=${encodeURIComponent(currentSrc)}${vidForProxy ? '&vid=' + encodeURIComponent(vidForProxy) : ''}`;
-        el.nativeAudio.src = proxied;
-        playSmooth();
+        const vidForProxy = cur._ytId || (/^[A-Za-z0-9_-]{11}$/.test(String(cur.id || '')) && !/^(?:cand|dz|it|sp|ym)[_-]/i.test(String(cur.id)) ? cur.id : '');
+        reload(`http://127.0.0.1:${port}/api/audio-proxy?url=${encodeURIComponent(currentSrc)}${vidForProxy ? '&vid=' + encodeURIComponent(vidForProxy) : ''}`, true);
         return;
       }
 
+      // 2. A fresh stream URL for the same video (the old one expired or was refused).
       if (retryStage <= 1) {
         cur._errorRetryStage = 2;
         try {
-          const qQuality = encodeURIComponent(localStorage.getItem('moodex_audio_quality') || 'medium');
-          const qSearch = encodeURIComponent(cur.searchQuery || ((cur.artist ? cur.artist + ' - ' : '') + (cur.title || '')));
-          const retryUrl = `http://127.0.0.1:${state.serverPort}/api/stream-info?url=${encodeURIComponent(cur.url || '')}&id=${encodeURIComponent(cur.id || '')}&platform=${encodeURIComponent(cur.platform || state.platform)}&title=${encodeURIComponent(cur.title || '')}&artist=${encodeURIComponent(cur.artist || '')}&duration=${encodeURIComponent(cur.duration || 0)}&quality=${qQuality}&q=${qSearch}&forceYtDlp=1`;
-          const r = await fetch(retryUrl);
-          const d = await r.json();
+          const d = await streamInfo(`&url=${encodeURIComponent(cur.url || '')}&id=${encodeURIComponent(cur.id || '')}`);
           if (myToken !== state.loadToken) return;
           if (d && d.success && d.streamUrl) {
             cur._preloadedStreamUrl = d.streamUrl;
-            el.nativeAudio.src = d.proxyUrl || d.streamUrl;
-            playSmooth();
+            if (d.resolvedId) cur._ytId = d.resolvedId;
+            reload(d.proxyUrl || d.streamUrl, true);
             return;
           }
         } catch (_) { }
       }
 
+      // 3. Another upload of the same song (that video is blocked or gone).
+      if (retryStage <= 2 && cur.platform !== 'soundcloud') {
+        cur._errorRetryStage = 3;
+        try {
+          const failedId = cur._ytId || String(cur.id || '');
+          const d = await streamInfo(`&url=&id=&avoid=${encodeURIComponent(failedId)}`);
+          if (myToken !== state.loadToken) return;
+          if (d && d.success && d.streamUrl) {
+            cur._preloadedStreamUrl = d.streamUrl;
+            if (d.resolvedId) cur._ytId = d.resolvedId;
+            cur._resumeAt = 0;
+            reload(d.proxyUrl || d.streamUrl, false);
+            return;
+          }
+        } catch (_) { }
+      }
+
+      if (myToken !== state.loadToken) return;
       cur._errorRetryStage = 0;
+      cur._resumeAt = 0;
+      if (el.trackLoadingOverlay) el.trackLoadingOverlay.classList.add('hidden');
       state.isPlaying = false;
       updatePlayPauseButton(false, false);
-      showToast('Could not play this track, trying next...', 'warning');
       if (state.queue && state.queue.length > 1) {
+        showToast(`Skipped "${String(cur.title || 'this song').slice(0, 40)}": no source would play it`, 'info');
         setTimeout(() => {
           if (myToken === state.loadToken && !state.isPlaying) playNext();
-        }, 600);
+        }, 400);
+      } else {
+        showToast('This song is not available right now', 'warning');
       }
     });
 
@@ -8479,6 +8567,14 @@ document.addEventListener('DOMContentLoaded', async () => {
       state.isPlaying = true;
       document.body.classList.add('is-playing');
       updatePlayPauseButton(true, false);
+      // Crossfade: the next song is really sounding now (not just asked to
+      // play, which may still fail and be retried): bring it in over what is
+      // left of the old one, or quickly if that has already ended.
+      if (crossfadeFadeInPending && audioEngine && audioEngine.crossfadeIn) {
+        crossfadeFadeInPending = false;
+        const left = audioEngine.crossfadeRemaining ? audioEngine.crossfadeRemaining() : 0;
+        audioEngine.crossfadeIn(left > 0.5 ? Math.max(1.5, Math.min(crossfadeInSecs, left + 0.5)) : 0.6);
+      }
     });
 
     el.nativeAudio.addEventListener('canplay', () => {
@@ -8558,10 +8654,10 @@ document.addEventListener('DOMContentLoaded', async () => {
         if (audioEngine.resumeAudioContext) audioEngine.resumeAudioContext();
         audioEngine._applyMasterVolume();
       }
-      if (crossfadeFadeInPending) {
-        crossfadeFadeInPending = false;
-        const X = parseInt(lsGet('moodex_crossfade') || '0', 10);
-        if (X > 0 && audioEngine) audioEngine.fadeIn(X / 2);
+      // (A crossfade's next song fades in on 'playing'; until then the main
+      // player stays down, through any retry of its stream.)
+      if (!crossfadeFadeInPending && audioEngine && audioEngine.crossfadeRestoreMain) {
+        audioEngine.crossfadeRestoreMain();
       }
       if (typeof m3cStart === 'function') m3cStart();
     });
@@ -8709,16 +8805,34 @@ document.addEventListener('DOMContentLoaded', async () => {
       const cur = (el.nativeAudio && Number.isFinite(el.nativeAudio.currentTime)) ? el.nativeAudio.currentTime : 0;
       const dur = getReliableTrackDuration();
 
-      const X = parseInt(lsGet('moodex_crossfade') || '0', 10);
-      if (X > 0 && !crossfadeTriggered && !state.isRepeat && dur > Math.max(X * 3, 30) && (!hlsInstance || dur >= (state.currentTrack?.duration || 0) * 0.9) && cur >= dur - X && (!audioEngine || !audioEngine.isLiveStream(el.nativeAudio))) {
-        crossfadeTriggered = true;
-        crossfadeFadeInPending = true;
-        if (audioEngine) audioEngine.fadeOut(X / 2);
-        state._isNaturalEnding = true;
-        try {
-          playNext();
-        } finally {
-          state._isNaturalEnding = false;
+      // Crossfade: the song plays to its very end (or to where a long
+      // outro starts), and over its last seconds the next one fades in
+      // (audio.js, crossfadeStart). Nothing is cut: if the crossfade cannot
+      // run (a live or HLS stream), the song ends and the next one starts.
+      if (!crossfadeTriggered && !state.isRepeat && !isDraggingScrubber && audioEngine && audioEngine.canCrossfade && !hlsInstance && !(syncState && syncState.active) && !(state.sleepTimer && state.sleepTimer.mode === 'end')) {
+        const outroAt = songOnlyOutroStart(dur);
+        const endAt = outroAt != null ? outroAt : dur;
+        const X = crossfadeSecs();
+        const fade = X > 0 ? X : (outroAt != null ? 3 : 0);
+        if (fade > 0 && endAt > Math.max(fade * 3, 30) && audioEngine.canCrossfade(el.nativeAudio)) {
+          if (!crossfadeArmed && cur >= endAt - fade - 12) {
+            crossfadeArmed = audioEngine.crossfadeArm(el.nativeAudio, endAt - fade);
+          }
+          if (cur >= endAt - fade && cur < endAt) {
+            crossfadeTriggered = true;
+            startCrossfade(endAt, fade, outroAt != null ? dur - outroAt : 0);
+          }
+        }
+      }
+      // A long outro the crossfade could not take: skip it as before.
+      if (!outroHandled && !crossfadeFadeInPending && !state.isRepeat && !isDraggingScrubber) {
+        const outroAt = songOnlyOutroStart(dur);
+        if (outroAt != null && cur >= outroAt && !(audioEngine && audioEngine.isCrossfading && audioEngine.isCrossfading())) {
+          outroHandled = true;
+          showToast(`Song only: skipped ${Math.round(dur - outroAt)}s outro`, 'info', 2500);
+          state._isNaturalEnding = true;
+          try { playNext(); } finally { state._isNaturalEnding = false; }
+          return;
         }
       }
 
@@ -8751,6 +8865,33 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   let isDraggingScrubber = false;
+
+  async function startCrossfade(endAt, fade, outroLen) {
+    const a = el.nativeAudio;
+    const track = state.currentTrack;
+    const ok = await audioEngine.crossfadeStart(a, endAt);
+    // It could not start: the song simply plays out (and a long outro is
+    // skipped by timeupdate, as before).
+    if (!ok) return;
+    // A skip or a pause while the tail was starting: back to one player.
+    if (state.currentTrack !== track || !state.isPlaying) {
+      audioEngine.crossfadeStop(0.2);
+      audioEngine.crossfadeRestoreMain();
+      return;
+    }
+    if (outroLen > 0) {
+      outroHandled = true;
+      showToast(`Song only: fading out the ${Math.round(outroLen)}s outro`, 'info', 2500);
+    }
+    crossfadeInSecs = fade;
+    crossfadeFadeInPending = true;
+    state._isNaturalEnding = true;
+    try {
+      await playNext();
+    } finally {
+      state._isNaturalEnding = false;
+    }
+  }
 
   function updateScrubberPositionFromEvent(e) {
     if (!el.scrubberTrack) return 0;
@@ -8885,10 +9026,21 @@ document.addEventListener('DOMContentLoaded', async () => {
     return [...defaultPresets, ...state.customPresets];
   }
 
+  // Called on every move of an audio slider (the active preset clears), so
+  // when the list itself has not changed only the highlight moves: no
+  // rebuild, and no layout read (updateFade) in the middle of a drag.
   function renderPresets() {
     if (!el.presetsContainer) return;
-    el.presetsContainer.innerHTML = '';
     const all = getAllPresets();
+    const sig = all.map(p => p.id + '|' + p.name).join(';');
+    if (el.presetsContainer._presetSig === sig && el.presetsContainer.childElementCount === all.length) {
+      el.presetsContainer.querySelectorAll('.preset-chip').forEach((chip) => {
+        chip.classList.toggle('active', chip.dataset.presetId === state.activePresetId);
+      });
+      return;
+    }
+    el.presetsContainer._presetSig = sig;
+    el.presetsContainer.innerHTML = '';
     all.forEach(p => {
       const chip = document.createElement('div');
       chip.className = 'preset-chip';
@@ -8945,8 +9097,15 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   window.updateFade = updateFade;
 
+  // Once a frame at most, where layout is due anyway. (var: renderPresets
+  // runs during start-up, before this line is reached.)
+  var presetsFadeRaf;
   function updatePresetsFade() {
-    updateFade(document.getElementById('presets-container'));
+    if (presetsFadeRaf) return;
+    presetsFadeRaf = requestAnimationFrame(() => {
+      presetsFadeRaf = 0;
+      updateFade(document.getElementById('presets-container'));
+    });
   }
 
   if (el.presetsContainer) {
@@ -15215,6 +15374,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       return state.currentTrack ? q.findIndex(tr => isSameTrack(tr, state.currentTrack)) : -1;
     }
 
+    let miniQueueReorderTimer = 0;
     function signature() {
       const q = state.queue || [];
       const cur = state.currentTrack;
@@ -15460,8 +15620,16 @@ document.addEventListener('DOMContentLoaded', async () => {
           if (state.queueIndex === from) state.queueIndex = to;
           else if (from < state.queueIndex && to >= state.queueIndex) state.queueIndex--;
           else if (from > state.queueIndex && to <= state.queueIndex) state.queueIndex++;
-          renderQueueView();
-          render();
+          // The sorter already moved the row in the DOM and renumbered it, so
+          // the list is right as it is. Rebuilding it here re-created every row
+          // and reloaded every cover: the flash after each drop.
+          elList.querySelectorAll('.mq-row').forEach(r => { r.dataset.idx = r.dataset.trackIndex; });
+          lastSig = signature();
+          const f = footText();
+          if (f !== lastFoot) { lastFoot = f; elFoot.innerHTML = f; elFoot.hidden = !f; }
+          // The queue page re-renders once the drop has settled.
+          clearTimeout(miniQueueReorderTimer);
+          miniQueueReorderTimer = setTimeout(() => { try { renderQueueView(); } catch (_) { } }, 260);
         }
       });
     }
@@ -17657,6 +17825,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         cancelAnimationFrame(m3c.raf);
         m3c.raf = 0;
       }
+      m3cHeroSnap();
     } else if (typeof m3cEnabled === 'function' && m3cEnabled()) {
       m3cStart();
     }
@@ -17696,11 +17865,54 @@ document.addEventListener('DOMContentLoaded', async () => {
       });
     }
     applyM3Cover();
+    m3cHeroSnap();
   }
   function m3cSetImage(url) {
     m3c.imgReady = false;
     if (url) m3c.img.src = url;
+    m3cHeroSnap();
   }
+  // The big cover's outline (#m3-hero-shape, Now Playing). Written by
+  // m3cDraw while the small cover's loop runs, but that loop stops whenever
+  // the small cover is out of sight (on a phone: all the time Now Playing
+  // is open). Stopped mid-morph, the big cover kept a half-made shape, or
+  // the one before the choice. So: whenever it matters (a new song, a new
+  // choice, the player opening, the loop stopping) the outline is set to
+  // the chosen shape itself.
+  function m3cWriteHeroPath(a, b, e, key) {
+    const S = window.MoodexShapes;
+    const heroPath = document.getElementById('m3-hero-shape-path');
+    if (!S || !heroPath || heroPath._key === key) return;
+    heroPath._key = key;
+    const K = S.K;
+    const k0 = (0.5 * 1.02) / (1.05 * 160);
+    let d = '';
+    for (let k = 0; k <= K; k++) {
+      const i = k % K;
+      const th = -Math.PI + (Math.PI * 2 * i) / K;
+      const r = (a[i] + (b[i] - a[i]) * e) * k0;
+      const nx = Math.max(0, Math.min(1, 0.5 + Math.cos(th) * r));
+      const ny = Math.max(0, Math.min(1, 0.5 + Math.sin(th) * r));
+      d += (k === 0 ? 'M ' : ' L ') + nx.toFixed(4) + ' ' + ny.toFixed(4);
+    }
+    heroPath.setAttribute('d', d + ' Z');
+  }
+  // keepMorph: only the big cover snaps; the small one may finish its morph.
+  function m3cHeroSnap(keepMorph) {
+    const S = window.MoodexShapes;
+    if (!S || !S.ready || !S.ready()) return;
+    const fixedName = COVER_SHAPE_MAP[coverShapeStyle];
+    const fixedIdx = fixedName && S.indexOf ? S.indexOf(fixedName) : -1;
+    if (fixedIdx >= 0 && !keepMorph) {
+      // Any morph toward it is over: both covers hold the chosen shape.
+      m3c.from = m3c.to = fixedIdx;
+      m3c.start = performance.now() - (S.MORPH_MS || 0) - 100;
+    }
+    const idx = fixedIdx >= 0 ? fixedIdx : (m3c.to || 0);
+    const prof = S.profile(idx);
+    m3cWriteHeroPath(prof, prof, 1, `${(1).toFixed(3)}|${idx}|${idx}|${(m3c.hoverProgress || 0).toFixed(2)}`);
+  }
+  window.m3cHeroSnap = m3cHeroSnap;
   function m3cShapeRadii(now) {
     const S = window.MoodexShapes;
     if (!S || !S.ready()) return null;
@@ -17757,17 +17969,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const heroPath = document.getElementById('m3-hero-shape-path');
     const heroKey = `${sh.e.toFixed(3)}|${m3c.from}|${m3c.to}|${m3c.hoverProgress.toFixed(2)}`;
     if (heroPath && document.body.classList.contains('m3-hero-covers-on') && heroPath._key !== heroKey) {
-      heroPath._key = heroKey;
-      let heroD = '';
-      for (let k = 0; k <= K; k++) {
-        const th = -Math.PI + (Math.PI * 2 * (k % K)) / K;
-        const r = radiusAt(th);
-        const nx = Math.max(0, Math.min(1, 0.5 + (Math.cos(th) * r) / (COVER_PX * 1.05)));
-        const ny = Math.max(0, Math.min(1, 0.5 + (Math.sin(th) * r) / (COVER_PX * 1.05)));
-        if (k === 0) heroD += `M ${nx.toFixed(4)} ${ny.toFixed(4)}`;
-        else heroD += ` L ${nx.toFixed(4)} ${ny.toFixed(4)}`;
-      }
-      heroPath.setAttribute('d', heroD + ' Z');
+      m3cWriteHeroPath(sh.a, sh.b, sh.e, heroKey);
     }
     if (m3c.imgReady) {
       const iw = m3c.img.naturalWidth;
@@ -17837,7 +18039,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const MS = window.MoodexShapes;
     const morphing = !!(MS && m3c.start && now - m3c.start < (MS.MORPH_MS || 0) + 60);
     const hoverMoving = Math.abs((m3c.isHovered ? 1 : 0) - m3c.hoverProgress) > 0.002;
-    const minGap = (morphing || hoverMoving) ? 0 : (state.isPlaying ? 12 : 66);
+    const minGap = window.__mxSorting ? 250 : (morphing || hoverMoving) ? 0 : (state.isPlaying ? 12 : 66);
     if (minGap && m3c.lastDraw && now >= m3c.lastDraw && now - m3c.lastDraw < minGap) {
       m3c.raf = requestAnimationFrame(m3cLoop);
       return;
@@ -17874,6 +18076,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   function m3cStart() { if (m3c && !m3c.raf) m3c.raf = requestAnimationFrame(m3cLoop); }
   function applyM3Cover() {
+    // Square means no shape anywhere: the big cover too (with shaped covers
+    // on there and no shape chosen it used to cycle through random ones).
+    document.body.classList.toggle('cover-shape-square', coverShapeStyle === 'square');
     const on = m3cEnabled();
     document.body.classList.toggle('m3-cover-on', on);
     ensureM3cCoverAnimation();
@@ -18158,6 +18363,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (tgl) tgl.classList.toggle('active', coverShapeStyle !== 'square');
       if (typeof applyM3Cover === 'function') applyM3Cover();
       if (typeof m3cStart === 'function' && coverShapeStyle !== 'square') m3cStart();
+      m3cHeroSnap(true);
       kick();
     });
     document.addEventListener('click', (e) => {
@@ -19543,7 +19749,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   const sliderCrossfade = document.getElementById('slider-crossfade');
   const valCrossfade = document.getElementById('val-crossfade');
   if (sliderCrossfade) {
-    const cf = parseInt(localStorage.getItem('moodex_crossfade') || '0', 10);
+    const cf = crossfadeSecs();
     sliderCrossfade.value = cf;
     if (valCrossfade) valCrossfade.textContent = cf > 0 ? `${cf}s` : 'Off';
     sliderCrossfade.addEventListener('input', (e) => {
@@ -20474,6 +20680,27 @@ document.addEventListener('DOMContentLoaded', async () => {
       return false;
     }
 
+    // Windows and Android are released separately. The update for this app is
+    // the newest release that carries this app's own file (a Windows
+    // installer, or an APK on Android); a release with only the other
+    // platform's file is not announced here.
+    async function fetchPlatformRelease() {
+      const res = await fetch('https://api.github.com/repos/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases?per_page=30', {
+        headers: { 'User-Agent': 'Moodex-Player' }
+      });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const list = await res.json();
+      const onAndroid = !!window.__MELODIX_ANDROID__;
+      const ours = (r) => (r.assets || []).some(a => onAndroid ? /\.apk$/i.test(a.name || '') : /-setup\.exe$/i.test(a.name || ''));
+      let best = null, bestVer = '';
+      (Array.isArray(list) ? list : []).forEach((r) => {
+        if (!r || r.draft || r.prerelease || !ours(r)) return;
+        const ver = String(r.tag_name || '').replace(/^[^0-9]+/, '');
+        if (!best || isNewerVersion(ver, bestVer)) { best = r; bestVer = ver; }
+      });
+      return best ? { release: best, version: bestVer } : null;
+    }
+
     async function checkDirectFromRenderer() {
       try {
         if (!navigator.onLine) {
@@ -20482,12 +20709,9 @@ document.addEventListener('DOMContentLoaded', async () => {
           showToast('Could not check for updates', 'error');
           return;
         }
-        const res = await fetch('https://api.github.com/repos/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest', {
-          headers: { 'User-Agent': 'Moodex-Player' }
-        });
-        if (!res.ok) throw new Error('HTTP ' + res.status);
-        const json = await res.json();
-        const latestVersion = (json.tag_name || '').replace(/^v/i, '');
+        const found = await fetchPlatformRelease();
+        const json = found ? found.release : {};
+        const latestVersion = found ? found.version : '';
         fallbackReleaseUrl = json.html_url || 'https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest';
         if (isNewerVersion(latestVersion, currentAppVersion)) {
           latestUpdateInfo = {
@@ -20565,7 +20789,10 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         if (!hasImg || !hasPublishedAt) {
           try {
-            const res = await fetch('https://api.github.com/repos/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest', {
+            // The notes of the release this update is (not of whatever
+            // release is newest: that may be the other platform's).
+            const tag = latestUpdateInfo.version ? 'tags/v' + String(latestUpdateInfo.version).replace(/^v/i, '') : 'latest';
+            const res = await fetch('https://api.github.com/repos/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/' + tag, {
               headers: { 'User-Agent': 'Moodex-Player' }
             });
             if (res.ok) {
@@ -21387,7 +21614,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         const thumb = String(
           rt.thumbnail || rt.cover || rt.image || rt.artwork ||
           rt.album?.images?.[0]?.url || rt.albumCover ||
-          (rt.id && !/^(cand_|dz_|it_|sp_|ym_)/i.test(rt.id) ? 'https://i.ytimg.com/vi/' + rt.id + '/hqdefault.jpg' : '') ||
+          (rt.id && !/^(?:cand|dz|it|sp|ym)[_-]/i.test(rt.id) ? 'https://i.ytimg.com/vi/' + rt.id + '/hqdefault.jpg' : '') ||
           ''
         ).trim();
 
@@ -21414,7 +21641,7 @@ document.addEventListener('DOMContentLoaded', async () => {
           const baseQuery = `${artist} - ${title}`;
           const searchQuery = hasModifier ? baseQuery : `${baseQuery} official audio`;
           const hasDirectUrl = rt.url && /^https?:\/\//i.test(rt.url);
-          const hasRealId = rt.id && !/^(cand_|dz_|it_|sp_|ym_)/i.test(String(rt.id)) && hasDirectUrl;
+          const hasRealId = rt.id && !/^(?:cand|dz|it|sp|ym)[_-]/i.test(String(rt.id)) && hasDirectUrl;
           converted.push({
             id: hasRealId ? String(rt.id) : ('sp_' + Math.random().toString(36).slice(2, 10)),
             title,
@@ -26111,6 +26338,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
     container.appendChild(likedTile);
 
+    // The phone shows Home as a strip you swipe (3 rows), so it holds more.
+    const quickMax = document.documentElement.classList.contains('mx-android') ? 11 : 5;
     const rawHist = Array.isArray(state.history) ? state.history : [];
     const seenTracks = new Set();
     const recentTracks = [];
@@ -26120,7 +26349,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (!canId || seenTracks.has(canId)) continue;
       seenTracks.add(canId);
       recentTracks.push(t);
-      if (recentTracks.length >= 5) break;
+      if (recentTracks.length >= quickMax) break;
     }
 
     recentTracks.forEach(track => {
@@ -26151,8 +26380,8 @@ document.addEventListener('DOMContentLoaded', async () => {
       container.appendChild(tile);
     });
 
-    if (recentTracks.length < 5 && Array.isArray(state.playlists)) {
-      const needed = 5 - recentTracks.length;
+    if (recentTracks.length < quickMax && Array.isArray(state.playlists)) {
+      const needed = quickMax - recentTracks.length;
       const playlists = state.playlists.slice(0, needed);
       playlists.forEach(pl => {
         const tile = document.createElement('div');
@@ -26292,7 +26521,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     sec.hidden = false;
 
     let hasCachedTracks = false;
-    const cached = safeJson('moodex_trending_cache', null);
+    const cached = safeJson('moodex_trending_cache_v2', null);
     if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0) {
       renderTrendingCards(row, cached.tracks);
       hasCachedTracks = true;
@@ -26313,7 +26542,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const data = await res.json();
       if (data && data.success && Array.isArray(data.tracks) && data.tracks.length > 0) {
         try {
-          localStorage.setItem('moodex_trending_cache', JSON.stringify({ ts: Date.now(), tracks: data.tracks }));
+          localStorage.setItem('moodex_trending_cache_v2', JSON.stringify({ ts: Date.now(), tracks: data.tracks }));
         } catch (_) { }
         renderTrendingCards(row, data.tracks);
         sec.hidden = false;

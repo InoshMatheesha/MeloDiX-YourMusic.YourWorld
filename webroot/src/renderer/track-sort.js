@@ -76,6 +76,7 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
   // padding, so auto-scroll stops at the first/last rendered row.
   let minScroll = 0;
   let maxScroll = Infinity;
+  let scrollRect = null;
   // Touch: a hold lifts the row (moving first is a scroll, not a drag); the
   // lifted row follows the finger without the list scrolling under it, and
   // the long-press menu waits until the finger lets go without moving.
@@ -98,7 +99,9 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
 
   // While a row is held, the page does not scroll and Android's long-press
   // menu does not open (it is opened on release instead, see onPointerUp).
-  window.addEventListener('touchmove', (e) => {
+  // On the list itself, not the window: a blocking touchmove listener on the
+  // window made every scroll on every page wait for the main thread.
+  container.addEventListener('touchmove', (e) => {
     if (isDragging && isTouch) e.preventDefault();
   }, { passive: false });
   window.addEventListener('contextmenu', (e) => {
@@ -119,7 +122,10 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
   function autoScrollLoop() {
     if (!isDragging || !scrollEl) return;
     {
-      const rect = viewportRect(scrollEl);
+      // Measured once at the start of the drag: reading it here every frame,
+      // right after the held row's transform changed, forced a full layout
+      // per frame (most of the drag's cost on a phone).
+      const rect = scrollRect || (scrollRect = viewportRect(scrollEl));
       const edge = 70;
       let speed = 0;
       if (lastClientY < rect.top + edge) {
@@ -162,6 +168,10 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
 
     if (newTarget !== toIdx) {
       toIdx = newTarget;
+      // A light notch each time the row passes another one.
+      if (isTouch) {
+        try { if (window.electronAPI && window.electronAPI.haptic) window.electronAPI.haptic('tick'); } catch (_) {}
+      }
       const shiftDistance = (itemMetrics.length > 1 && Math.abs(itemMetrics[1].top - itemMetrics[0].top) > 0)
         ? Math.abs(itemMetrics[1].top - itemMetrics[0].top)
         : draggedHeight;
@@ -202,6 +212,7 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
     if (!draggedItem || isDragging) return;
     isDragging = true;
     suppressClick = true;
+    try { window.__mxSorting = true; } catch (_) {}
 
     scrollEl = findScrollParent(container);
 
@@ -223,6 +234,12 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
     container.dataset.isDraggingTrack = '1';
     container.style.userSelect = 'none';
     draggedItem.classList.add('is-dragging');
+    // The held row follows the finger 1:1. Rows carry a CSS transform
+    // transition (for hover / leave), which made every move restart a 160 ms
+    // ease, so the row trailed behind the finger and felt laggy. Its own
+    // layer keeps the big lift shadow from repainting on each move.
+    draggedItem.style.setProperty('transition', 'box-shadow 200ms ease, background-color 200ms ease', 'important');
+    draggedItem.style.willChange = 'transform';
     if (isTouch) {
       try { if (window.electronAPI && window.electronAPI.haptic) window.electronAPI.haptic('tick'); } catch (_) {}
     }
@@ -248,8 +265,9 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
 
     minScroll = 0;
     maxScroll = Infinity;
+    scrollRect = scrollEl ? viewportRect(scrollEl) : null;
     if (scrollEl && items.length) {
-      const vr = viewportRect(scrollEl);
+      const vr = scrollRect;
       const viewH = vr.bottom - vr.top;
       const firstTop = items[0].getBoundingClientRect().top - vr.top + scrollEl.scrollTop;
       const lastBottom = items[items.length - 1].getBoundingClientRect().bottom - vr.top + scrollEl.scrollTop;
@@ -315,6 +333,7 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
 
   function onPointerUp() {
     clearTimeout(pressTimer);
+    try { window.__mxSorting = false; } catch (_) {}
     if (rafId) cancelAnimationFrame(rafId);
     if (scrollEl) {
       scrollEl.removeEventListener('scroll', onScroll);
@@ -343,7 +362,8 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
     if (isDragging && isTouch && fromIdx === toIdx && Math.abs(lastClientY - startY) < TOUCH_SLOP) {
       item.classList.remove('is-dragging');
       item.style.removeProperty('transform');
-      item.style.transition = '';
+      item.style.removeProperty('transition');
+      item.style.willChange = '';
       container.style.userSelect = '';
       container._isDraggingReorder = false;
       isDragging = false;
@@ -363,19 +383,23 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
       }
 
       if (!isPerf) {
-        item.style.transition = 'transform 160ms cubic-bezier(0.2, 0, 0, 1)';
+        item.style.setProperty('transition', 'transform 160ms cubic-bezier(0.2, 0, 0, 1), box-shadow 200ms ease', 'important');
+      } else {
+        item.style.setProperty('transition', 'none', 'important');
       }
       item.style.setProperty('transform', `translate3d(0, ${targetSlotDy}px, 0) scale(1)`, 'important');
 
       setTimeout(() => {
+        // Settle in the same frame the row moves in the DOM: no transition,
+        // so it does not slide back from its old transform.
+        item.style.setProperty('transition', 'none', 'important');
         item.classList.remove('is-dragging');
         item.style.removeProperty('transform');
-        item.style.transition = '';
         item.style.willChange = '';
 
         items.forEach(el => {
+          el.style.setProperty('transition', 'none', 'important');
           el.style.removeProperty('transform');
-          el.style.transition = '';
         });
 
         container.style.userSelect = '';
@@ -414,6 +438,11 @@ function enableTrackSort(containerOrOpts, onReorderCb) {
           }
         }
 
+        // Give transitions back after the frame that applied the move.
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          item.style.removeProperty('transition');
+          items.forEach(el => { el.style.removeProperty('transition'); });
+        }));
         setTimeout(() => { suppressClick = false; }, 80);
       }, isPerf ? 0 : 160);
     } else {

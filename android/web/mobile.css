@@ -1936,8 +1936,9 @@ html.mx-android:not(#_):not(#__) body.perf {
 /* ---------------------------------------------------------------------------
  * 4. Dynamic Island
  *
- * A black capsule that grows out of the front camera (or the top centre on
- * screens without one; mobile.js places it from the real cutout). It comes
+ * A black capsule that drops in under the search bar, where the update
+ * notice shows (it used to grow out of the camera, but the status bar draws
+ * over that strip on many phones and takes its touches). It comes
  * only for live things the page would otherwise hide: a download in
  * progress, the song changing, and the app's own messages (toasts), which
  * already are island capsules on the desktop and simply line up under it.
@@ -1945,7 +1946,8 @@ html.mx-android:not(#_):not(#__) body.perf {
 /* Geometry, set on the root by mobile.js from the real cutout. */
 html.mx-android:not(#_):not(#__) {
   --mxi-cx: 50vw;
-  --mxi-top: 6px;
+  /* Where the update notice sits: under the status bar and the search bar. */
+  --mxi-top: calc(var(--mx-safe-top) + var(--mx-header-h, 62px) + 6px);
   --mxi-h: 34px;
   --mxi-cam-w: 34px;
   --mxi-w: 230px;
@@ -1972,7 +1974,10 @@ html.mx-android:not(#_):not(#__) {
   font-family: inherit;
   -webkit-user-select: none;
   user-select: none;
+  transform: translateY(-14px) scale(0.85);
   transition:
+    transform 0.5s cubic-bezier(0.32, 1.2, 0.42, 1),
+    top 0.45s cubic-bezier(0.32, 1.2, 0.42, 1),
     width 0.55s cubic-bezier(0.32, 1.2, 0.42, 1),
     height 0.55s cubic-bezier(0.32, 1.2, 0.42, 1),
     margin-left 0.55s cubic-bezier(0.32, 1.2, 0.42, 1),
@@ -1984,7 +1989,10 @@ html.mx-android:not(#_):not(#__) {
 #mx-island[data-state="expanded"] {
   opacity: 1;
   pointer-events: auto;
+  transform: none;
   transition:
+    transform 0.5s cubic-bezier(0.32, 1.2, 0.42, 1),
+    top 0.45s cubic-bezier(0.32, 1.2, 0.42, 1),
     width 0.55s cubic-bezier(0.32, 1.2, 0.42, 1),
     height 0.55s cubic-bezier(0.32, 1.2, 0.42, 1),
     margin-left 0.55s cubic-bezier(0.32, 1.2, 0.42, 1),
@@ -2039,8 +2047,14 @@ html.mx-android:not(#_):not(#__) {
 }
 #mx-island[data-state="expanded"] .mxi-expanded { transform: none; }
 
-/* Under the compact capsule: a thin strip below the status bar's line (the
- * status bar keeps touches in its own strip) that opens the island. */
+/* While the update notice is out, islands and toasts line up under it. */
+html.mx-android:not(#_):not(#__) body.has-upd-island {
+  --mxi-top: calc(var(--mx-safe-top) + var(--mx-header-h, 62px) + 58px);
+}
+
+/* (Was a touch strip under a capsule that sat in the status bar; the island
+ * now sits below the status bar and takes its own touches.) */
+#mx-island-hit { display: none !important; }
 #mx-island-hit {
   position: fixed;
   top: var(--mxi-line, 40px);
@@ -2232,8 +2246,8 @@ html.mx-android:not(#_):not(#__) {
 .mxi-pill:active { background: rgba(255, 255, 255, 0.24); }
 .mxi-pill.danger { color: #FF6961; }
 
-/* The app's toasts (island capsules) line up with the island: they come
- * out of the camera, and drop below the island while it is showing. */
+/* The app's toasts (island capsules) line up with the island: same place
+ * under the search bar, and below the island while it is showing. */
 html.mx-android:not(#_):not(#__) .toast-container,
 html.mx-android:not(#_):not(#__) #toast-container {
   top: var(--mxi-top, 6px) !important;
@@ -2355,9 +2369,12 @@ html.mx-android:not(#_):not(#__) .tv-karaoke.closing .mini-queue.mq-docked.mx-ri
  * (sideways moves it, up/down scrolls) and touch-action lets the page pan
  * only vertically from it.
  *
- * Look: a 30px capsule. The fill is the accent with a grip at its end (the
- * grip's centre is where the value is: 15px + (width - 30px) * v); it swells
- * while held, and a bubble over the grip reads the value. */
+ * Look: a slim 20px capsule in a 34px touch strip. The fill is the accent
+ * with a grip at its end (the grip's centre is where the value is:
+ * 10px + (width - 20px) * v). mobile.js draws --v every frame while a finger
+ * is on it (.mx-sl-live); otherwise a change made by the app (a preset, a
+ * reset) glides. It swells while held, and a bubble over the grip reads the
+ * value. */
 html.mx-android:not(#_):not(#__) .sl,
 html.mx-android:not(#_):not(#__) .hue-seg {
   touch-action: pan-y;
@@ -2366,14 +2383,14 @@ html.mx-android:not(#_):not(#__) :is(.sl, .hue-seg) input[type="range"] {
   pointer-events: none !important;
 }
 html.mx-android:not(#_):not(#__) .sl {
-  height: 36px;
-  margin: 2px 0;
+  height: 34px;
+  margin: 1px 0;
 }
-html.mx-android:not(#_):not(#__) .sl input[type="range"] { height: 36px !important; opacity: 0; }
+html.mx-android:not(#_):not(#__) .sl input[type="range"] { height: 34px !important; opacity: 0; }
 html.mx-android:not(#_):not(#__) .sl :is(.sl-active, .sl-inactive) {
-  top: 3px;
-  height: 30px;
-  border-radius: 15px;
+  top: 7px;
+  height: 20px;
+  border-radius: 10px;
   transition: top 0.3s var(--mx-spring, ease), height 0.3s var(--mx-spring, ease), border-radius 0.3s ease, background-color 0.2s ease, box-shadow 0.25s ease;
 }
 html.mx-android:not(#_):not(#__) .sl .sl-inactive {
@@ -2385,45 +2402,50 @@ html.mx-android:not(#_):not(#__) .sl .sl-inactive {
 }
 html.mx-android:not(#_):not(#__) .sl .sl-active {
   z-index: 1;
-  width: calc(30px + (100% - 30px) * var(--v));
+  width: calc(20px + (100% - 20px) * var(--v));
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 55%),
     var(--md-sys-color-primary);
-  box-shadow: 0 2px 10px color-mix(in srgb, var(--md-sys-color-primary) 30%, transparent);
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--md-sys-color-primary) 26%, transparent);
+  will-change: width;
+}
+/* A value set by the app, not the finger: the fill glides to it. */
+html.mx-android:not(#_):not(#__) .sl:not(.mx-sl-live) .sl-active {
+  transition: width 0.38s cubic-bezier(0.22, 1, 0.36, 1), top 0.3s var(--mx-spring, ease), height 0.3s var(--mx-spring, ease), border-radius 0.3s ease, background-color 0.2s ease, box-shadow 0.25s ease;
 }
 /* The grip. */
 html.mx-android:not(#_):not(#__) .sl .sl-active::after {
   content: '';
   position: absolute;
   top: 50%;
-  right: 13px;
+  right: 8px;
   width: 4px;
-  height: 14px;
-  margin-top: -7px;
+  height: 10px;
+  margin-top: -5px;
   border-radius: 2px;
   background: var(--md-sys-color-on-primary, #000);
-  opacity: 0.55;
+  opacity: 0.5;
   transition: height 0.3s var(--mx-spring, ease), margin-top 0.3s var(--mx-spring, ease), opacity 0.2s ease;
 }
 /* Held: the capsule swells, the grip stands up, the bubble rises. */
 html.mx-android:not(#_):not(#__) .sl.mx-sl-drag :is(.sl-active, .sl-inactive) {
-  top: 0;
-  height: 36px;
-  border-radius: 18px;
+  top: 4px;
+  height: 26px;
+  border-radius: 13px;
 }
 html.mx-android:not(#_):not(#__) .sl.mx-sl-drag .sl-active {
-  box-shadow: 0 4px 18px color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--md-sys-color-primary) 42%, transparent);
 }
 html.mx-android:not(#_):not(#__) .sl.mx-sl-drag .sl-active::after {
-  height: 20px;
-  margin-top: -10px;
+  height: 16px;
+  margin-top: -8px;
   opacity: 0.8;
 }
 html.mx-android:not(#_):not(#__) .mx-sl-bubble {
   position: absolute;
   z-index: 3;
-  left: calc(15px + (100% - 30px) * var(--v));
-  bottom: calc(100% + 6px);
+  left: calc(10px + (100% - 20px) * var(--v));
+  bottom: calc(100% + 2px);
   min-width: 30px;
   padding: 5px 10px;
   border-radius: 13px;
@@ -2459,7 +2481,7 @@ html.mx-android:not(#_):not(#__) :is(.sl, .hue-seg).mx-sl-drag .mx-sl-bubble {
 }
 /* Tick marks line up with the grip; their labels keep their own width
  * (settings caps every element at its parent's width, and a tick is 2px). */
-html.mx-android:not(#_):not(#__) .sl + .slider-ticks { --thumb-w: 30px; }
+html.mx-android:not(#_):not(#__) .sl + .slider-ticks { --thumb-w: 20px; }
 html.mx-android:not(#_):not(#__) .slider-ticks i span { max-width: none !important; }
 
 /* Hold-to-reorder (track-sort.js): the held row lifts off the list as a
@@ -2474,3 +2496,148 @@ html.mx-android:not(#_):not(#__) :is(.track-row, .mq-row).is-dragging {
   border-radius: 16px !important;
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08) !important;
 }
+
+/* ---- Full-screen player: the time (all sizes) -------------------------------
+ * The desktop player shows only the wave. Here the time sits under it:
+ * elapsed on the left, the length on the right (a tap turns it into the time
+ * left, "-1:42", and back; mobile.js). While a finger scrubs, a chip rides
+ * over the finger with the time it will seek to, and the labels light up. */
+html.mx-android:not(#_):not(#__) .tv-karaoke .tvk-progress-row {
+  margin-bottom: 16px !important;
+  overflow: visible !important;
+}
+html.mx-android:not(#_):not(#__) .tv-karaoke .tvk-progress-row .time-label,
+html.mx-android:not(#_):not(#__) .tv-karaoke .tvk-progress-row .mx-time-left {
+  display: block !important;
+  position: absolute;
+  top: calc(100% - 3px);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.62);
+  opacity: 1 !important;
+  pointer-events: none;
+  transition: color 0.2s ease, transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease;
+}
+html.mx-android:not(#_):not(#__) .tv-karaoke #tvk-time-current { left: 6px; transform-origin: 0 50%; }
+html.mx-android:not(#_):not(#__) .tv-karaoke :is(#tvk-time-duration, .mx-time-left) {
+  right: 6px;
+  transform-origin: 100% 50%;
+  /* A bigger target for the tap than the text itself. */
+  pointer-events: auto;
+  padding: 6px 0 6px 14px;
+  margin-top: -6px;
+}
+html.mx-android:not(#_):not(#__) .tv-karaoke .tvk-progress-row.mx-left #tvk-time-duration,
+html.mx-android:not(#_):not(#__) .tv-karaoke .tvk-progress-row:not(.mx-left) .mx-time-left { display: none !important; }
+html.mx-android:not(#_):not(#__) .tv-karaoke .tvk-progress-row.mx-scrub :is(.time-label, .mx-time-left) {
+  color: #fff;
+  transform: scale(1.1);
+}
+/* The scrub chip. */
+html.mx-android:not(#_):not(#__) .mx-scrub-chip {
+  position: absolute;
+  z-index: 6;
+  left: var(--mx-x, 50%);
+  bottom: calc(100% + 10px);
+  padding: 5px 11px;
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #000;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, 8px) scale(0.6);
+  transform-origin: 50% 100%;
+  transition: opacity 0.15s ease, transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+html.mx-android:not(#_):not(#__) .tvk-progress-row.mx-scrub .mx-scrub-chip {
+  opacity: 1;
+  transform: translate(-50%, 0) scale(1);
+}
+
+/* ---- Settings: On/Off on the visualizer and cover shape rows (mobile.js) ----
+ * The switch sits at the row's top right; off, the styles fade back (a tap
+ * on one still picks it, and turns the switch on). */
+html.mx-android:not(#_):not(#__) .setting-item.mx-has-master { position: relative; }
+html.mx-android:not(#_):not(#__) .setting-item.mx-has-master > div:first-child { padding-right: 64px; }
+html.mx-android:not(#_):not(#__) .setting-item.mx-has-master > .mx-master {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  margin: 0;
+}
+html.mx-android:not(#_):not(#__) .setting-item.mx-has-master .progress-style-picker {
+  transition: opacity 0.25s ease, filter 0.25s ease;
+}
+html.mx-android:not(#_):not(#__) .setting-item.mx-off .progress-style-picker {
+  opacity: 0.4;
+  filter: saturate(0.3);
+}
+
+/* Performance mode turns the animated shape canvas off (m3-cover-on), so
+ * the mini player's cover fell back to a circle while Now Playing showed the
+ * chosen shape. It now takes the same outline as Now Playing: a still clip,
+ * no drawing per frame. */
+html.mx-android:not(#_):not(#__) body.m3-hero-covers-on:not(.m3-cover-on):not(.cover-shape-square):not(.mx-np-open) .playbar .artwork-wrapper img#playbar-artwork {
+  clip-path: url(#m3-hero-shape) !important;
+  border-radius: 0 !important;
+}
+
+/* ---- Home (quick picks): a strip you swipe ------------------------------------
+ * It was a fixed 2-column grid whose titles were cut by the fade at the right
+ * edge, so it looked like a row that should scroll, and a swipe did nothing.
+ * Now it is three rows that scroll sideways a column at a time: the next column
+ * peeks in at the edge, titles get two lines, and it holds 12 tiles. */
+html.mx-android:not(#_):not(#__) .sp-quick {
+  grid-template-columns: none !important;
+  grid-template-rows: repeat(3, auto);
+  grid-auto-flow: column;
+  grid-auto-columns: calc((100% - 8px) / 2 - 22px);
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+  padding-bottom: 2px;
+}
+html.mx-android:not(#_):not(#__) .sp-quick::-webkit-scrollbar { display: none; }
+html.mx-android:not(#_):not(#__) .sp-quick .sp-tile {
+  scroll-snap-align: start;
+  height: 60px;
+  gap: 10px;
+  padding-right: 8px;
+}
+html.mx-android:not(#_):not(#__) .sp-quick .sp-tile > img,
+html.mx-android:not(#_):not(#__) .sp-quick .sp-tile > .sp-heart,
+html.mx-android:not(#_):not(#__) .sp-quick .sp-tile > .playlist-cover-art {
+  width: 60px !important;
+  height: 60px !important;
+  flex: 0 0 60px !important;
+}
+html.mx-android:not(#_):not(#__) .sp-quick .sp-tile-title {
+  font-size: 13.5px;
+  line-height: 1.2;
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  -webkit-mask-image: none;
+  mask-image: none;
+  word-break: break-word;
+}
+html.mx-android:not(#_):not(#__) .sp-quick .sp-tile-sub { font-size: 12px; margin-top: 1px; }
