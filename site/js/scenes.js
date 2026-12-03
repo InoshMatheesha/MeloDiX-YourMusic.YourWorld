@@ -280,3 +280,98 @@ export function cursorScene() {
     },
   });
 }
+
+/* ---------- Android: a pile of phones rises, fans out into a hand, then a spotlight walks across it ---------- */
+export function pocketScene() {
+  const sec = $('#android');
+  if (!sec) return;
+  const hand = $('#pk-hand'), phones = $$('.ph', hand), media = $('.pk-media', sec), cap = $('#pk-cap');
+  const small = matchMedia('(max-width: 820px)');
+  const n = phones.length, mid = (n - 1) / 2, intro = cap.dataset.intro;
+  const lift = phones.map(() => 0);
+  let W = 200, H = 450, hover = -1, lit = -2, lastP = -1;
+
+  const setLit = (i) => {
+    if (i === lit) return;
+    lit = i;
+    phones.forEach((p, k) => p.classList.toggle('lit', k === i));
+    hand.classList.toggle('has-lit', i >= 0);
+    cap.textContent = i >= 0 ? phones[i].dataset.cap : intro;
+  };
+
+  if (env.fine) phones.forEach((p, i) => {
+    p.addEventListener('pointerenter', () => { hover = i; wake(); });
+    p.addEventListener('pointerleave', () => { if (hover === i) hover = -1; wake(); });
+  });
+  // keyboard: arrows move the spotlight
+  hand.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault();
+    const from = hover >= 0 ? hover : Math.max(0, lit);
+    hover = Math.max(0, Math.min(n - 1, from + (e.key === 'ArrowRight' ? 1 : -1)));
+    if (small.matches) phones[hover].scrollIntoView({ behavior: env.reduce ? 'auto' : 'smooth', block: 'nearest', inline: 'center' });
+    wake();
+  });
+  // phones: the hand is a swipe row; the centred phone is the lit one
+  hand.addEventListener('scroll', () => {
+    if (!small.matches) return;
+    const c = hand.scrollLeft + hand.clientWidth / 2;
+    let best = 0, bd = Infinity;
+    phones.forEach((p, i) => { const d = Math.abs(p.offsetLeft + p.offsetWidth / 2 - c); if (d < bd) { bd = d; best = i; } });
+    setLit(best);
+  }, { passive: true });
+  small.addEventListener('change', () => {
+    phones.forEach((p) => { p.style.transform = ''; p.style.zIndex = ''; p.style.opacity = ''; });
+    media.style.transform = ''; media.style.opacity = '';
+    lit = -2; lastP = -1; wake(true);
+  });
+
+  return scene({
+    el: sec,
+    measure() {
+      W = phones[0].offsetWidth || W;
+      H = phones[0].offsetHeight || H;
+      if (small.matches) { const c = Math.round(mid); hand.scrollLeft = phones[c].offsetLeft + W / 2 - hand.clientWidth / 2; setLit(c); }
+    },
+    update(s, forced) {
+      if (small.matches) return false;
+      const p = env.reduce ? 1 : progress(s);
+      const enter = easeOut(range(p, 0, 0.16));
+      const fan = ease(range(p, 0.1, 0.48));
+      // after the fan, the spotlight steps from the first phone to the last
+      const spot = p < 0.56 ? -1 : Math.min(n - 1, Math.floor(range(p, 0.56, 0.97) * n));
+      const sel = hover >= 0 ? hover : env.reduce ? -1 : spot;
+      setLit(sel);
+
+      let busy = false;
+      phones.forEach((ph, k) => {
+        const o = k - mid, a = Math.abs(o);
+        const l = env.reduce ? +(k === sel) : follow(lift[k], k === sel ? 1 : 0, 0.16);
+        if (l !== lift[k]) busy = true;
+        lift[k] = l;
+        const x = mix(o * 8, o * W * 0.86, fan);
+        const y = mix(a * 6, o * o * W * 0.05, fan) + (1 - enter) * H * 0.55 - l * W * 0.16;
+        const r = mix(o * 2.6, o * 6.5, fan) * (1 - 0.75 * l);
+        const sc = mix(0.93 - a * 0.01, 1.04 - a * 0.035, fan) + l * 0.05;
+        ph.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) rotate(${r.toFixed(2)}deg) scale(${sc.toFixed(4)})`;
+        ph.style.zIndex = String(k === sel ? 20 : 10 - Math.round(a));
+        ph.style.opacity = enter.toFixed(3);
+        ph.style.setProperty('--lbl', l.toFixed(3)); // only the lifted phone shows its name
+        if (p !== lastP || forced) ph.style.setProperty('--gl', (1.15 - p * 1.6 + o * 0.06).toFixed(3));
+      });
+
+      // the lock-screen card drifts down beside the hand, and floats while it is there
+      const m = easeOut(range(p, 0.42, 0.6));
+      // beside the hand where there is room, else overlapping its edge
+      const mw = media.offsetWidth || W * 1.5;
+      const mx = Math.min(2 * W * 0.86 + W * 0.62 + mw / 2, env.vw / 2 - mw / 2 - 24);
+      const bob = env.reduce ? 0 : Math.sin(env.time * 0.0016) * 6 * m;
+      const my = -H * 0.2 - (1 - m) * 70 + bob;
+      media.style.transform = `translate3d(${mx.toFixed(1)}px, ${my.toFixed(1)}px, 0) rotate(${mix(-9, 4, m).toFixed(2)}deg) scale(${mix(0.88, 1, m).toFixed(4)})`;
+      media.style.opacity = m.toFixed(3);
+
+      lastP = p;
+      return busy || (!env.reduce && m > 0 && s.active);
+    },
+  });
+}

@@ -1,7 +1,7 @@
 // main.js - Entry point: the shared analysis frame first, then the scenes, the UI, and the frame loop.
 import { start } from './engine.js';
 import { initPlayer, applyAmbient, setDynamic, readTheme } from './player.js';
-import { heroScene, searchScene, karaokeScene, shapeScene, coverflow, chromeScene, cursorScene } from './scenes.js';
+import { heroScene, searchScene, karaokeScene, shapeScene, coverflow, pocketScene, chromeScene, cursorScene } from './scenes.js';
 import { initStudio } from './studio.js';
 import { initTheme, initAccent, initMenu, initFaq, initReveal, initPointerFx, initLangRoll, initRelease, initEasterEgg } from './ui.js';
 
@@ -13,6 +13,7 @@ initStudio();
 karaokeScene();
 shapeScene();
 coverflow();
+pocketScene();
 chromeScene();
 cursorScene();
 
