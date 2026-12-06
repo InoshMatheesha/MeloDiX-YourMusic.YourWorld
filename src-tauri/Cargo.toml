@@ -40,6 +40,9 @@ windows = { version = "0.62", features = [
   "Win32_System_Com",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
+  # Windows notifications (a new version while Melodix is minimized).
+  "UI_Notifications",
+  "Data_Xml_Dom",
 ] }
 
 [profile.release]

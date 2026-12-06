@@ -8039,7 +8039,9 @@ body.perf .home-ambient-layer { filter: none; opacity: 0.3; }
 #view-discover:has(.search-results-container:not(.hidden)) .home-ambient,
 #view-discover:has(#discover-empty.hidden) .home-ambient,
 #view-discover:has(.discover-content.hidden) .home-ambient,
-#view-discover:has(#home-hero[style*="display: none"]) .home-ambient,
+/* "hero-off" is set by app.js with display: none. (Matching the style attribute here made
+   every inline style change in the page, every animation frame, check this rule again.) */
+#view-discover:has(#home-hero.hero-off) .home-ambient,
 #view-discover:not(.active) .home-ambient,
 .home-ambient.ambient-hidden {
   display: none !important;
@@ -10715,6 +10717,14 @@ body.classic-sidebar:not(.mini) .playbar {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
+/* Floating layout: the bar sits in the page flow (position: relative), where
+   "left: 16px" only shifted it right and pushed its right end out of the window.
+   Side margins inset it on both sides instead. */
+body.classic-sidebar:not(.mini) .playbar {
+  left: 0 !important;
+  margin-left: 16px !important;
+  margin-right: 16px !important;
+}
 .audio-menu-card.connected-editor {
   background: var(--bar-editor-bg) !important;
   backdrop-filter: none !important;
@@ -11350,6 +11360,33 @@ body.perf .btn-pill-primary { animation: none !important; }
 }
 
 .wrapped-hero-copy { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+
+/* Today / Month / Year / All time, as one pill under the hero. */
+.wrapped-periods {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  width: min(100%, 440px);
+  padding: 4px;
+  margin-top: -8px;
+  border-radius: 999px;
+  background: var(--md-sys-color-surface-container);
+  position: relative;
+}
+.wrapped-period-tab {
+  height: 36px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--md-sys-color-on-surface-variant);
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.wrapped-period-tab:hover:not(.active) { color: var(--md-sys-color-on-surface); }
+.wrapped-period-tab.active { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
 
 .wrapped-eyebrow {
   font-size: calc(11px * var(--font-scale, 1));

@@ -10,6 +10,8 @@ use tauri::{Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 mod taskbar;
 #[cfg(windows)]
 mod media;
+#[cfg(windows)]
+mod notify;
 mod discord;
 
 const DEFAULT_PORT: u16 = 38472;
@@ -208,12 +210,13 @@ fn write_desktop(cfg: &serde_json::Value) {
     }
 }
 
-/// Close-to-tray, window memory and update checks are on by default; the rest start off.
+/// Close-to-tray, window memory, update checks and update notifications are on
+/// by default; the rest start off.
 fn desktop_flag(key: &str) -> bool {
     read_desktop()
         .get(key)
         .and_then(|v| v.as_bool())
-        .unwrap_or(matches!(key, "trayOnClose" | "rememberWindow" | "autoCheckUpdates"))
+        .unwrap_or(matches!(key, "trayOnClose" | "rememberWindow" | "autoCheckUpdates" | "notifyUpdates"))
 }
 
 #[cfg(windows)]
@@ -751,13 +754,14 @@ fn get_desktop_settings() -> serde_json::Value {
         "multiInstance": desktop_flag("multiInstance"),
         "autoCheckUpdates": desktop_flag("autoCheckUpdates"),
         "autoDownloadUpdates": desktop_flag("autoDownloadUpdates"),
+        "notifyUpdates": desktop_flag("notifyUpdates"),
         "launchAtStartup": autostart_enabled(),
     })
 }
 
 #[tauri::command]
 fn set_desktop_setting(key: String, value: bool) -> serde_json::Value {
-    const KEYS: [&str; 7] = [
+    const KEYS: [&str; 8] = [
         "trayOnClose",
         "minimizeToTray",
         "startMinimized",
@@ -765,6 +769,7 @@ fn set_desktop_setting(key: String, value: bool) -> serde_json::Value {
         "multiInstance",
         "autoCheckUpdates",
         "autoDownloadUpdates",
+        "notifyUpdates",
     ];
     if key == "launchAtStartup" {
         set_autostart(value);
@@ -1299,6 +1304,7 @@ fn background_check_for_updates(app: &tauri::AppHandle) {
     let Some(state) = app.try_state::<AppState>() else { return };
     *state.update_info.lock().unwrap() = Some(info.clone());
     let _ = app.emit("update-available", info.clone());
+    notify_update(app, &version, false);
 
     // "Download updates in the background": fetch the installer now so the
     // Home button can offer a one-click restart.
@@ -1314,6 +1320,7 @@ fn background_check_for_updates(app: &tauri::AppHandle) {
             Ok(()) => {
                 *state.installer_path.lock().unwrap() = Some(dest);
                 let _ = app.emit("update-ready", info);
+                notify_update(app, &version, true);
             }
             Err(e) => {
                 launch_log(&format!("[melodix] background update download failed: {e}"));
@@ -1321,6 +1328,45 @@ fn background_check_for_updates(app: &tauri::AppHandle) {
             }
         }
     }
+}
+
+/// While Melodix is minimized or in the tray the update island cannot be seen,
+/// so a Windows notification says a new version is out (or, once it has been
+/// downloaded in the background, that it is ready). Each one is shown once per
+/// version, never again on the next check six hours later. Clicking it brings
+/// the window back, where the island waits with its Update / Restart button.
+fn notify_update(app: &tauri::AppHandle, version: &str, ready: bool) {
+    if !desktop_flag("notifyUpdates") {
+        return;
+    }
+    let Some(w) = app.get_webview_window("main") else { return };
+    let away = !w.is_visible().unwrap_or(true) || w.is_minimized().unwrap_or(false);
+    if !away {
+        return; // the island shows it
+    }
+    let mark = format!("{}{}", version, if ready { ":ready" } else { "" });
+    let mut cfg = read_desktop();
+    if cfg.get("notifiedUpdate").and_then(|v| v.as_str()) == Some(mark.as_str()) {
+        return;
+    }
+    let (title, body) = if ready {
+        (format!("Melodix {version} is ready"), "Open Melodix and press Restart to install it.".to_string())
+    } else {
+        (format!("Melodix {version} is out"), "Open Melodix to see what's new and update.".to_string())
+    };
+    #[cfg(windows)]
+    {
+        let app2 = app.clone();
+        match notify::show(&title, &body, move || show_main(&app2)) {
+            Ok(()) => {
+                cfg["notifiedUpdate"] = serde_json::Value::String(mark);
+                write_desktop(&cfg);
+            }
+            Err(e) => launch_log(&format!("[melodix] update notification failed: {e}")),
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (title, body, cfg, mark);
 }
 
 /// The signer of a file as (status, thumbprint), via Windows' Authenticode

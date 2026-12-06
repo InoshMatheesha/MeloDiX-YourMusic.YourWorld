@@ -3131,6 +3131,86 @@ function slCleanTitle(raw, channel) {
   return { title: t || String(raw || ''), artist: artist || 'Sri Lankan artist' };
 }
 
+// ---- Trending: each music video swapped for its song (as in the Android app) ----
+// Music videos often open with a story, talking or a silent intro, and their
+// thumbnails are video frames with black bars. The same song on YouTube Music is
+// just the music, with its square cover. A video without a song version is left out.
+
+// Covers, remixes, live and slowed versions are other recordings, not the song.
+const SL_VARIANT_RE = /\b(cover|covered|karaoke|instrumental|nightcore|slowed|sped[\s-]?up|reverb|8d|remix|rmx|live|acoustic|tribute|mashup|mash[\s-]?up|medley|1[\s-]?hour|loop|bass[\s-]?boosted|lo-?fi|piano version|guitar version|unplugged|reprise|remake|parody)\b/gi;
+const slVariants = (text) => new Set((String(text || '').match(SL_VARIANT_RE) || []).map((v) => v.toLowerCase()));
+// Lower case, letters and numbers only (Sinhala vowel signs stay: they are part of the word).
+const slKey = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, '');
+
+/** The ways a title can be written: whole, without brackets, inside them, each side of a dash. */
+function slNames(title) {
+  const outside = title.replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
+  const inside = [...title.matchAll(/[(\[]([^)\]]+)[)\]]/g)].map((m) => m[1]);
+  const sides = outside.split(/\s[-–|]\s/);
+  return new Set([title, outside, ...inside, ...sides].map(slKey).filter((k) => k.length >= 3));
+}
+
+/** One title holds the whole other one, and the shorter is long enough to mean something. */
+function slContains(a, b) {
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short.length >= 5 && long.includes(short);
+}
+
+/**
+ * The song version of a trending [video] among YouTube Music [songs]: the same title
+ * (or one of its spellings, as in "Mal Pipila (මල් පිපිලා)"); a title that only
+ * contains the other one also needs the same artist. Never a remix, cover or slowed
+ * edit, and not a song much longer than the video (another recording). Null if none.
+ */
+function slSongVersion(video, songs) {
+  const videoNames = slNames(video.title);
+  if (!videoNames.size) return null;
+  const videoArtist = slKey(video.artist);
+  const asked = slVariants(video.title);
+  let best = null;
+  let bestScore = 0;
+  for (const song of songs) {
+    if ([...slVariants(song.title)].some((v) => !asked.has(v))) continue;
+    if (video.duration > 0 && song.duration > video.duration + 30) continue;
+    if (song.duration > 0 && song.duration < 60) continue; // a snippet, not the song
+    const songNames = [...slNames(song.title)];
+    const sameTitle = songNames.some((n) => videoNames.has(n));
+    const nearTitle = sameTitle || songNames.some((n) => [...videoNames].some((v) => slContains(n, v)));
+    const songArtist = slKey(song.artist);
+    const sameArtist = songArtist.length >= 3 && videoArtist.length >= 3 &&
+      (songArtist.includes(videoArtist) || videoArtist.includes(songArtist));
+    const score = sameTitle && sameArtist ? 3 : sameTitle ? 2 : nearTitle && sameArtist ? 1 : 0;
+    // Search order breaks ties: the first result is usually the right one.
+    if (score > bestScore) {
+      best = song;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
+/** The song for one trending video, as a track for the row, or null. */
+async function slSongFor(video) {
+  try {
+    const songs = parseYtmSongs(await ytmSearchRequest(video.title + ' ' + video.artist)).slice(0, 8);
+    const song = slSongVersion(video, songs);
+    if (!song) return null;
+    return {
+      id: song.id,
+      title: song.title,
+      artist: song.artist,
+      album: song.album || '',
+      thumbnail: song.thumbnail,
+      cover: song.thumbnail,
+      duration: song.duration || video.duration,
+      platform: 'ytmusic',
+      url: 'https://www.youtube.com/watch?v=' + song.id
+    };
+  } catch (_) {
+    return null;
+  }
+}
+
 async function fetchSriLankaTrending() {
   const year = new Date().getFullYear();
   const queries = [
@@ -3188,7 +3268,21 @@ async function fetchSriLankaTrending() {
   }
   // Views when known (flat search sometimes omits them), search order otherwise.
   out.sort((x, y) => (y.views - x.views) || (x.order - y.order));
-  return out.slice(0, 30).map(({ views, order, ...t }) => t);
+  // More videos than the row needs: some have no song version.
+  const videos = out.slice(0, 45);
+  const songs = [];
+  const seenSong = new Set();
+  const batch = IS_ANDROID ? 3 : 6;
+  for (let i = 0; i < videos.length && songs.length < 30; i += batch) {
+    const found = await Promise.all(videos.slice(i, i + batch).map(slSongFor));
+    for (const song of found) {
+      if (song && !seenSong.has(song.id)) {
+        seenSong.add(song.id);
+        songs.push(song);
+      }
+    }
+  }
+  return songs.slice(0, 30);
 }
 
 async function handleTrending(req, res) {

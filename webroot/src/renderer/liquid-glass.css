@@ -1,0 +1,385 @@
+/*
+ * Melodix liquid glass (desktop): the water drop, the glass search pill and the
+ * update island's entrance, the same family as the Android app. See liquid-glass.js.
+ *
+ * Kept cheap on purpose: glass is drawn with gradients and shadows, never with
+ * backdrop-filter on anything that moves; moving parts change transform (and their
+ * own small size) only; nothing animates while idle.
+ */
+
+/* ------------------------------------------------------------------ the drop */
+
+/* Rows of tabs with a drop: the buttons sit above it. */
+.has-liquid-drop > :not(.liquid-drop) { position: relative; z-index: 1; }
+
+.liquid-drop {
+  --ld: var(--md-sys-color-primary);
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  width: 0;
+  height: 0;
+  border-radius: 999px;
+  pointer-events: none;
+  /* liquid-glass.js places it with translate and stretches it with scale, from its corner */
+  transform-origin: 0 0;
+  will-change: transform;
+  contain: layout style;
+  /* Accent glass: the colour of the old solid highlight, with light in it. */
+  background:
+    radial-gradient(120% 95% at 28% 10%, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 50%),
+    linear-gradient(180deg, color-mix(in srgb, var(--ld) 86%, #fff 14%), var(--ld));
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),   /* light along the top edge */
+    inset 0 -3px 7px rgba(0, 0, 0, 0.16),          /* depth at the bottom: it looks round */
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),     /* the rim */
+    0 6px 16px -8px color-mix(in srgb, var(--ld) 70%, #000); /* it floats */
+  /* Only opacity fades: an animated shadow would be redrawn on every frame. */
+  transition: opacity 0.2s ease;
+}
+/* While it moves it is "lifted": brighter rim, a little more glow. */
+.liquid-drop.is-moving {
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.75),
+    inset 0 -3px 7px rgba(0, 0, 0, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.24),
+    0 10px 22px -8px color-mix(in srgb, var(--ld) 80%, #000);
+}
+.liquid-drop.is-gone { opacity: 0; }
+
+/* Soft accent glass (search filters). */
+.liquid-drop.is-soft {
+  background:
+    radial-gradient(120% 95% at 28% 10%, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 50%),
+    linear-gradient(180deg, color-mix(in srgb, var(--ld) 36%, transparent), color-mix(in srgb, var(--ld) 22%, transparent));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.30),
+    inset 0 0 0 1px color-mix(in srgb, var(--ld) 40%, rgba(255, 255, 255, 0.10)),
+    0 4px 12px -6px rgba(0, 0, 0, 0.45);
+}
+/* Clear glass (artist tabs, small switches). */
+.liquid-drop.is-clear {
+  background:
+    radial-gradient(120% 95% at 28% 10%, rgba(255, 255, 255, 0.20), rgba(255, 255, 255, 0) 50%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.06));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    inset 0 -2px 5px rgba(0, 0, 0, 0.20),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+    0 4px 12px -6px rgba(0, 0, 0, 0.5);
+}
+.liquid-drop.is-soft.is-moving,
+.liquid-drop.is-clear.is-moving {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.20),
+    0 8px 18px -6px rgba(0, 0, 0, 0.5);
+}
+/* Light theme: white glass with a soft shadow. */
+:is(body.theme-light, body.light) .liquid-drop.is-clear {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.98), rgba(255, 255, 255, 0.80));
+  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px rgba(0, 0, 0, 0.06), 0 2px 8px -2px rgba(0, 0, 0, 0.22);
+}
+:is(body.theme-light, body.light) .liquid-drop.is-soft {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 0 0 1px color-mix(in srgb, var(--ld) 30%, transparent), 0 2px 8px -3px rgba(0, 0, 0, 0.2);
+}
+
+/* The selected button lets the drop show through (it used to paint its own background). */
+body.liquid-glass .has-liquid-drop .settings-nav-btn.active,
+body.liquid-glass .has-liquid-drop .audio-tab.active,
+body.liquid-glass .has-liquid-drop .dl-mode-tab.active,
+body.liquid-glass .has-liquid-drop .wrapped-period-tab.active,
+body.liquid-glass .has-liquid-drop .search-chip.active,
+body.liquid-glass .has-liquid-drop .artist-horiz-tab.active,
+body.liquid-glass .has-liquid-drop.sb-seg button.active {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+/* The artist tabs' underline is replaced by the drop. */
+body.liquid-glass .has-liquid-drop .artist-horiz-tab::before { display: none !important; }
+
+/* --------------------------------------------------------- the sidebar's drop */
+
+/* Rail (icons only): the round highlight becomes accent glass. */
+body.liquid-glass .nav-active-indicator {
+  background:
+    radial-gradient(120% 95% at 28% 10%, rgba(255, 255, 255, 0.30), rgba(255, 255, 255, 0) 50%),
+    linear-gradient(180deg, color-mix(in srgb, var(--md-sys-color-primary) 86%, #fff 14%), var(--md-sys-color-primary)) !important;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.55),
+    inset 0 -3px 7px rgba(0, 0, 0, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 8px 18px -8px color-mix(in srgb, var(--md-sys-color-primary) 75%, #000);
+  border-radius: 999px !important;
+  will-change: transform;
+}
+
+/* Icons + labels with the "Pill" look: one drop slides between the rows instead of
+   each row painting its own pill. (Soft and Line keep their own look.) */
+body.liquid-glass:not(.classic-sidebar):not(.mini):not([data-sb-active="soft"]):not([data-sb-active="line"]) .sidebar:not(.rail-collapsed) .sidebar-nav .nav-active-indicator.is-row {
+  display: block !important;
+  margin-left: 0;
+  background:
+    radial-gradient(90% 120% at 18% 0%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 55%),
+    var(--sb-pill) !important;
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.45),
+    inset 0 -3px 7px rgba(0, 0, 0, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
+    0 6px 20px -8px color-mix(in srgb, var(--sb-pill-glow, #2E9BFF) 85%, transparent);
+}
+body.liquid-glass:not(.classic-sidebar):not(.mini):not([data-sb-active="soft"]):not([data-sb-active="line"]) .sidebar:not(.rail-collapsed) .sidebar-nav.has-row-drop .nav-item.active,
+body.liquid-glass:not(.classic-sidebar):not(.mini):not([data-sb-active="soft"]):not([data-sb-active="line"]) .sidebar:not(.rail-collapsed) .sidebar-nav.has-row-drop #nav-discover.active {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* ------------------------------------------------------------ the search pill */
+
+/* Glass: light on the top edge and a soft rim (the blur behind it was already there).
+   Clicking it (or Ctrl+K) makes it swell a little, like a drop. */
+body.liquid-glass .search-box {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 6px 18px -10px rgba(0, 0, 0, 0.55);
+  transition: background var(--transition-fast), box-shadow 0.3s ease, height 0.45s cubic-bezier(0.34, 1.4, 0.64, 1),
+    transform 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+body.liquid-glass .search-box:focus-within {
+  transform: scale(1.025);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px color-mix(in srgb, var(--md-sys-color-primary) 45%, transparent),
+    0 10px 26px -10px color-mix(in srgb, var(--md-sys-color-primary) 45%, rgba(0, 0, 0, 0.6));
+}
+:is(body.theme-light, body.light).liquid-glass .search-box {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 0 0 1px rgba(0, 0, 0, 0.06), 0 4px 14px -8px rgba(0, 0, 0, 0.25);
+}
+
+/* Scrolling down tucks it into a small island; scrolling up grows it back. The
+   pill sits in its own layer of the top bar, so its size change never touches the page. */
+body.liquid-glass .top-nav .search-box-wrapper {
+  transition: left 0.35s cubic-bezier(0.2, 0, 0, 1), transform 0.35s cubic-bezier(0.2, 0, 0, 1),
+    width 0.5s cubic-bezier(0.34, 1.3, 0.64, 1), max-width 0.5s cubic-bezier(0.34, 1.3, 0.64, 1);
+}
+body.liquid-glass .top-nav.search-tucked .search-box-wrapper { width: 168px !important; }
+body.liquid-glass .top-nav.search-tucked .search-box { height: 36px; }
+/* Tucked, the Ctrl K hint makes room for the word "Search". */
+body.liquid-glass .top-nav.search-tucked .search-kbd { opacity: 0; max-width: 0; margin-right: 0; }
+body.liquid-glass .top-nav .search-kbd {
+  max-width: 80px;
+  overflow: hidden;
+  transition: opacity 0.2s ease, transform 140ms ease, max-width 0.4s ease, margin 0.4s ease;
+}
+
+/* --------------------------------------------------------- the update island */
+
+/* The text grows out of the drop with a little overshoot (it is the island's width). */
+body.liquid-glass .upd-island .ui-text {
+  max-width: 340px;
+  overflow: hidden;
+  transition: max-width 0.6s cubic-bezier(0.34, 1.45, 0.64, 1), opacity 0.3s ease 0.08s, padding 0.4s ease;
+}
+/* Falling in: just the round orb, a drop. No transform transition: the fall is
+   drawn by app.js and the stylesheet must not pull against it. */
+body.liquid-glass .upd-island.is-drop {
+  padding: 3px;
+  gap: 0;
+  transition: padding 0.45s cubic-bezier(0.34, 1.45, 0.64, 1), gap 0.45s cubic-bezier(0.34, 1.45, 0.64, 1), box-shadow 0.3s ease;
+}
+body.liquid-glass .upd-island.is-drop .ui-text { max-width: 0; opacity: 0; padding-right: 0; }
+body.liquid-glass .upd-island.is-drop .ui-actions { max-width: 0; opacity: 0; }
+/* Spreading open, the buttons follow the text with the same overshoot. */
+body.liquid-glass .upd-island .ui-actions {
+  transition: max-width 0.55s cubic-bezier(0.34, 1.3, 0.64, 1) 0.05s, opacity 0.25s ease 0.1s;
+}
+
+/* The 5 seconds it stays open: a thin line that runs out. Pointing at the island stops it. */
+.upd-island.is-counting::after {
+  content: '';
+  position: absolute;
+  left: 22px;
+  right: 22px;
+  bottom: 1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ui-accent);
+  opacity: 0.75;
+  transform-origin: 0 50%;
+  pointer-events: none;
+  animation: uiCount var(--ui-count, 5000ms) linear forwards;
+}
+@keyframes uiCount { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+
+/* -------------------------------------------------- the floating glass player bar */
+
+/* Unified and Detached: the bar lifts off the edges into a rounded bar. It keeps its
+   full height (the cover and the play button need it) and rises 10px into the empty
+   strip above it, so the page above does not move.
+   (The Floating layout's bar already floats: it only gets the glass.) */
+body.liquid-glass.lg-bar-float:not(.classic-sidebar):not(.mini) .playbar {
+  margin: -10px 12px 10px !important;
+  height: 96px !important;
+  flex-shrink: 0 !important; /* the page must not squeeze it */
+  padding: 8px 16px 8px 16px !important; /* even, so everything sits on the middle line */
+  border-radius: 32px !important;
+}
+/* The play controls sit in the middle of the bar, up and down as well as across.
+   The progress bar no longer stacks under them (that pushed them up): it runs along
+   the bottom of the bar, under the buttons. */
+body.liquid-glass.lg-bar-float:not(.mini) .playbar-center {
+  position: relative;
+  align-self: stretch;
+  justify-content: center !important;
+  padding-top: 0 !important;
+  padding-bottom: 0 !important;
+}
+/* The buttons stay on top where the progress bar's edge meets them. */
+body.liquid-glass.lg-bar-float:not(.mini) .playbar-center .playback-controls { position: relative; z-index: 1; }
+body.liquid-glass.lg-bar-float:not(.mini) .playbar-center .scrubber-bar-wrapper {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -6px;
+}
+/* The audio editor docks onto the bar's top edge, which is now 10px higher. */
+body.liquid-glass.lg-bar-float:not(.classic-sidebar):not(.mini) .audio-menu-card.connected-editor {
+  bottom: 105px !important;
+}
+/* Glass: light along the top, a thin rim and a soft shadow under it. Over the bar's
+   own colour, so the audio editor that docks onto it still joins it seamlessly. */
+body.liquid-glass.lg-bar-float:not(.mini) .playbar {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 48%),
+    var(--bar-editor-bg) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.10),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.055),
+    0 18px 40px -18px rgba(0, 0, 0, 0.75) !important;
+}
+:is(body.theme-light, body.light).liquid-glass.lg-bar-float:not(.mini) .playbar {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0) 55%),
+    var(--bar-editor-bg) !important;
+  box-shadow:
+    inset 0 1px 0 #fff,
+    inset 0 0 0 1px rgba(0, 0, 0, 0.06),
+    0 14px 32px -16px rgba(0, 0, 0, 0.35) !important;
+}
+
+/* The song's cover, behind the glass (drawn by liquid-glass.js, once per song). */
+.lg-bar-glass {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  display: none;
+}
+body.liquid-glass.lg-bar-float:not(.mini) .lg-bar-glass { display: block; }
+.lg-bar-glass canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+.lg-bar-glass.has-art canvas { opacity: 0.32; }
+:is(body.theme-light, body.light) .lg-bar-glass.has-art canvas { opacity: 0.26; }
+/* The glass over the colour: brighter at the top, the bar's colour along the bottom
+   so the buttons and time stay easy to read. */
+.lg-bar-glass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 42%),
+    linear-gradient(0deg, color-mix(in srgb, var(--bar-editor-bg) 60%, transparent), transparent 75%);
+}
+
+/* The bar's small buttons: clear glass instead of a dark tint, which showed as dark
+   patches over the cover's colours. (Hover and "on" states keep their own look.) */
+body.liquid-glass.lg-bar-float:not(.mini) .playbar button:not(#btn-play-pause):not(.active):not(:hover):not(.ui-btn) {
+  background: rgba(255, 255, 255, 0.06) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+:is(body.theme-light, body.light).liquid-glass.lg-bar-float:not(.mini) .playbar button:not(#btn-play-pause):not(.active):not(:hover):not(.ui-btn) {
+  background: rgba(255, 255, 255, 0.45) !important;
+  box-shadow: inset 0 1px 0 #fff;
+}
+
+/* The audio editor docked on top of the bar: no rim or colour along the join. */
+body.liquid-glass.lg-bar-float .audio-menu-card.connected-editor + .playbar {
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.75) !important;
+}
+body.liquid-glass.lg-bar-float .audio-menu-card.connected-editor + .playbar .lg-bar-glass { opacity: 0; }
+
+/* ------------------------------------------------- notifications: glass drops */
+
+/* Dark glass instead of flat black: light along the top, a rim, depth at the bottom
+   and a soft glow in the notification's colour (blue info, green done, red error...).
+   The update island gets the same glass, so the two look like one family. */
+body.liquid-glass .moodex-toast,
+body.liquid-glass .upd-island {
+  background:
+    radial-gradient(120% 150% at 28% 0%, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 55%),
+    linear-gradient(180deg, rgba(32, 34, 42, 0.95), rgba(9, 10, 14, 0.97)) !important;
+}
+body.liquid-glass .moodex-toast {
+  transform-origin: 50% 50%;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 -6px 12px rgba(0, 0, 0, 0.3),
+    0 12px 30px -8px rgba(0, 0, 0, 0.55),
+    0 0 20px -6px color-mix(in srgb, var(--island-accent) 50%, transparent);
+  /* A drop falls in, stretched; squashes as it lands; spreads into the note. */
+  animation: lgToastIn 720ms cubic-bezier(0.3, 0.7, 0.4, 1) both !important;
+}
+body.liquid-glass .moodex-toast.leaving {
+  /* It pulls back into a drop and rises away (under the 480ms app.js waits for). */
+  animation: lgToastOut 420ms cubic-bezier(0.4, 0, 0.6, 1) forwards !important;
+}
+body.liquid-glass .moodex-toast > * { animation-delay: 280ms; }
+/* On the way out the words fade first, so only an empty drop rises away. */
+body.liquid-glass .moodex-toast.leaving > * {
+  animation: lgToastFade 130ms ease-out forwards !important;
+}
+@keyframes lgToastFade { to { opacity: 0; } }
+body.liquid-glass .upd-island {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 10px 28px -8px rgba(0, 0, 0, 0.55);
+}
+@keyframes lgToastIn {
+  0%   { opacity: 0; clip-path: inset(0 calc(50% - 20px) round 999px); transform: translateY(-26px) scale(0.6, 0.8); }
+  22%  { opacity: 1; clip-path: inset(0 calc(50% - 20px) round 999px); transform: translateY(2px) scale(0.84, 1.16); }
+  36%  { clip-path: inset(0 calc(50% - 20px) round 999px); transform: translateY(0) scale(1.16, 0.84); }
+  60%  { clip-path: inset(0 0 round 999px); transform: scale(1.035, 0.97); }
+  78%  { transform: scale(0.988, 1.012); }
+  100% { opacity: 1; clip-path: inset(0 0 round 999px); transform: none; }
+}
+@keyframes lgToastOut {
+  0%   { opacity: 1; clip-path: inset(0 0 round 999px); transform: none; }
+  45%  { opacity: 1; clip-path: inset(0 calc(50% - 20px) round 999px); transform: scale(0.94, 1.08); }
+  100% { opacity: 0; clip-path: inset(0 calc(50% - 20px) round 999px); transform: translateY(-22px) scale(0.55, 0.85); }
+}
+body.perf.liquid-glass .moodex-toast, body.reduce-motion.liquid-glass .moodex-toast,
+body.perf.liquid-glass .moodex-toast.leaving, body.reduce-motion.liquid-glass .moodex-toast.leaving {
+  animation-duration: 0.01s !important;
+}
+
+/* ---------------------------------------------------------- calm: no movement */
+
+body.perf .liquid-drop, body.reduce-motion .liquid-drop,
+body.perf.liquid-glass .search-box, body.reduce-motion.liquid-glass .search-box,
+body.perf.liquid-glass .top-nav .search-box-wrapper, body.reduce-motion.liquid-glass .top-nav .search-box-wrapper {
+  transition-duration: 0.01s !important;
+}
+body.perf.liquid-glass .search-box:focus-within,
+body.reduce-motion.liquid-glass .search-box:focus-within { transform: none; }

@@ -1984,6 +1984,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     wrappedTopArtists: document.getElementById('wrapped-top-artists'),
     wrappedEmpty: document.getElementById('wrapped-empty'),
     wrappedPeriod: document.getElementById('wrapped-period'),
+    wrappedPeriods: document.getElementById('wrapped-periods'),
+    wrappedEmptyText: document.getElementById('wrapped-empty-text'),
     btnResetWrapped: document.getElementById('btn-reset-wrapped'),
     favoritesCount: document.getElementById('favorites-count'),
     albumsCount: document.getElementById('albums-count'),
@@ -8277,7 +8279,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   async function autoplayTrending() {
     try {
       let tracks = [];
-      const cached = (typeof safeJson === 'function') ? safeJson('moodex_trending_cache_v2', null) : null;
+      const cached = (typeof safeJson === 'function') ? safeJson('moodex_trending_cache_v3', null) : null;
       if (cached && Array.isArray(cached.tracks)) tracks = cached.tracks;
       if (!tracks.length) {
         const port = state.serverPort || 38472;
@@ -13761,7 +13763,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const homeHero = document.getElementById('home-hero');
 
     if (isSpotify) {
-      if (homeHero) homeHero.style.display = 'none';
+      if (homeHero) { homeHero.style.display = 'none'; homeHero.classList.add('hero-off'); }
       if (spHome) {
         spHome.classList.remove('hidden');
         spHome.style.display = '';
@@ -13770,7 +13772,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     } else {
       if (spHome) spHome.style.display = 'none';
       if (homeHero) {
-        homeHero.classList.remove('hidden');
+        homeHero.classList.remove('hidden', 'hero-off');
         homeHero.style.display = '';
       }
       if (typeof initHomeHero === 'function') initHomeHero();
@@ -13931,7 +13933,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   let stackRaf = 0;
-  const stackObserver = new MutationObserver(() => { if (stackRaf) return; stackRaf = requestAnimationFrame(() => { stackRaf = 0; refreshStacks(); }); });
+  // The sliding highlights (the sidebar's and the liquid glass drops) change their
+  // style on every frame of a move but never change the rows: they are not a reason
+  // to measure the rows again (that measuring, every frame, made each move cost more).
+  const isSlidingHighlight = (n) => n.id === 'nav-active-indicator' || (n.classList && n.classList.contains('liquid-drop'));
+  const stackObserver = new MutationObserver((records) => {
+    if (stackRaf || records.every((r) => isSlidingHighlight(r.target))) return;
+    stackRaf = requestAnimationFrame(() => { stackRaf = 0; refreshStacks(); });
+  });
   ['.sidebar-nav', '.settings-nav', '#audio-tabs'].forEach((s) => { const n = document.querySelector(s); if (n) stackObserver.observe(n, { attributes: true, attributeFilter: ['class', 'style'], childList: true, subtree: true }); });
 
   let navIndicatorAnimId = 0;
@@ -13949,6 +13958,49 @@ document.addEventListener('DOMContentLoaded', async () => {
     return { top: y, height: ind.offsetHeight || 48 };
   }
 
+  // Liquid glass: with icons + labels and the "Pill" highlight, the highlight is one
+  // glass drop that slides between whole rows (see liquid-glass.css). In the rail it
+  // is the round drop behind the icon, as before.
+  function navRowDropMode() {
+    const b = document.body;
+    const sb = el.sidebarEl || document.getElementById('sidebar');
+    return b.classList.contains('liquid-glass') && !b.classList.contains('classic-sidebar') &&
+      !b.classList.contains('mini') && (b.dataset.sbActive || 'pill') === 'pill' &&
+      !!sb && !sb.classList.contains('rail-collapsed');
+  }
+
+  /** The whole row's box inside the nav (row mode). */
+  function getNavRowBox(btn, nav) {
+    let x = 0;
+    let y = 0;
+    let cur = btn;
+    while (cur && cur !== nav && cur !== document.body) {
+      x += cur.offsetLeft || 0;
+      y += cur.offsetTop || 0;
+      cur = cur.offsetParent;
+    }
+    return { top: y, height: btn.offsetHeight || 44, left: x, width: btn.offsetWidth || 200 };
+  }
+
+  let navIndicatorRowMode = null;
+  // The slide being played (by the compositor: see MelodixLiquid.dropPath), its path,
+  // and the timer that lights the new row's icon as the drop arrives.
+  let navIndicatorSlide = null;
+  let navIndicatorSlidePath = null;
+  let navIndicatorSlideBtn = null;
+  let navIndicatorArrivedTimer = 0;
+
+  /** Ends a running slide, keeping where the drop was at that moment. */
+  function stopNavIndicatorSlide() {
+    clearTimeout(navIndicatorArrivedTimer);
+    if (!navIndicatorSlide) return;
+    const at = window.MelodixLiquid.pathAt(navIndicatorSlidePath, navIndicatorSlide.currentTime || 0);
+    navIndicatorCurTop = at.a;
+    navIndicatorCurBot = at.b;
+    navIndicatorSlide.cancel();
+    navIndicatorSlide = null;
+  }
+
   function moveNavIndicator(targetBtn, animate = true) {
     const indicator = document.getElementById('nav-active-indicator');
     const nav = document.querySelector('.sidebar-nav');
@@ -13962,11 +14014,37 @@ document.addEventListener('DOMContentLoaded', async () => {
       cancelAnimationFrame(navIndicatorAnimId);
       navIndicatorAnimId = 0;
     }
+    // Already sliding to this row (a re-check or resize during the slide): let it land.
+    if (navIndicatorSlide && targetBtn && targetBtn === navIndicatorSlideBtn && navRowDropMode() === navIndicatorRowMode) return;
+    stopNavIndicatorSlide();
 
-    const isReduced = !animate || document.body.classList.contains('perf') || document.documentElement.classList.contains('force-reduced-motion');
+    // Switching between the rail and full rows: the drop changes shape, so it is
+    // placed again without sliding.
+    const rowMode = navRowDropMode();
+    if (rowMode !== navIndicatorRowMode) {
+      navIndicatorRowMode = rowMode;
+      indicator.classList.toggle('is-row', rowMode);
+      nav.classList.toggle('has-row-drop', rowMode);
+      if (!rowMode) {
+        indicator.style.left = '';
+        indicator.style.width = '';
+        indicator.style.marginLeft = '';
+      }
+      navIndicatorCurTop = null;
+      navIndicatorCurBot = null;
+      animate = false;
+    }
 
-    if (!targetBtn || targetBtn.id === 'nav-discover' || targetBtn.classList.contains('nav-collapsed')) {
+    const liquid = window.MelodixLiquid;
+    const isReduced = !animate || !liquid || liquid.calm() || document.body.classList.contains('perf') ||
+      document.documentElement.classList.contains('force-reduced-motion');
+    // The rail's round drop is never shorter than the 48px circle.
+    const minH = rowMode ? 0 : 48;
+
+    // Home in the rail is the app icon itself (no drop); in rows it is a row like the rest.
+    if (!targetBtn || (!rowMode && targetBtn.id === 'nav-discover') || targetBtn.classList.contains('nav-collapsed')) {
       if (!isReduced && navIndicatorCurTop !== null && !indicator.classList.contains('is-hidden')) {
+        // The drop shrinks into itself and fades.
         const startTop = navIndicatorCurTop;
         const startH = Math.max(48, (navIndicatorCurBot ?? (startTop + 48)) - startTop);
         const shrinkTop = startTop + (startH - 48) * 0.5;
@@ -14000,43 +14078,61 @@ document.addEventListener('DOMContentLoaded', async () => {
       return;
     }
 
-    const box = getNavItemOffsetInSidebar(targetBtn, nav);
-    const destTop = box.top;
-    const destBot = box.top + box.height;
+    let destTop;
+    let destBot;
+    if (rowMode) {
+      const row = getNavRowBox(targetBtn, nav);
+      destTop = row.top;
+      destBot = row.top + row.height;
+      // Rows can change width (window size, badges): the drop takes the row's width.
+      indicator.style.left = row.left.toFixed(1) + 'px';
+      indicator.style.width = row.width.toFixed(1) + 'px';
+      indicator.style.marginLeft = '0px';
+    } else {
+      const box = getNavItemOffsetInSidebar(targetBtn, nav);
+      destTop = box.top;
+      destBot = box.top + box.height;
+    }
+
+    const place = () => {
+      navIndicatorCurTop = destTop;
+      navIndicatorCurBot = destBot;
+      indicator.style.transformOrigin = '';
+      indicator.style.transform = `translate3d(0, ${destTop.toFixed(1)}px, 0) scale(1)`;
+      indicator.style.height = (destBot - destTop).toFixed(1) + 'px';
+      targetBtn.classList.add('indicator-arrived');
+    };
 
     const wasHidden = indicator.classList.contains('is-hidden') || navIndicatorCurTop === null;
     indicator.classList.remove('is-hidden');
     indicator.style.opacity = '1';
 
     if (isReduced) {
-      navIndicatorCurTop = destTop;
-      navIndicatorCurBot = destBot;
-      indicator.style.transform = `translate3d(0, ${destTop.toFixed(1)}px, 0) scale(1)`;
-      indicator.style.height = (destBot - destTop).toFixed(1) + 'px';
-      targetBtn.classList.add('indicator-arrived');
+      place();
       return;
     }
 
     if (wasHidden) {
+      // Appearing: the drop swells from small with a little overshoot.
       navIndicatorCurTop = destTop;
       navIndicatorCurBot = destBot;
+      indicator.style.transformOrigin = '';
       indicator.style.height = (destBot - destTop).toFixed(1) + 'px';
       const t0 = performance.now();
-      const dur = 280;
+      const end = liquid.settleTime(liquid.FRONT.w, liquid.FRONT.z) * 1000;
       const popStep = (now) => {
-        const p = Math.min(1, (now - t0) / dur);
-        const e = 1 - Math.pow(1 - p, 3);
-        const sc = 0.45 + 0.55 * e;
+        const t = now - t0;
+        const k = liquid.spring(t / 1000, liquid.FRONT.w, liquid.FRONT.z);
+        const sc = 0.45 + 0.55 * k;
         indicator.style.transform = `translate3d(0, ${destTop.toFixed(1)}px, 0) scale(${sc.toFixed(3)})`;
-        indicator.style.opacity = String(e.toFixed(3));
-        if (p >= 0.65) targetBtn.classList.add('indicator-arrived');
-        if (p < 1) {
+        indicator.style.opacity = String(Math.min(1, k * 1.4).toFixed(3));
+        if (k >= 0.65) targetBtn.classList.add('indicator-arrived');
+        if (t < end) {
           navIndicatorAnimId = requestAnimationFrame(popStep);
         } else {
           navIndicatorAnimId = 0;
-          indicator.style.transform = `translate3d(0, ${destTop.toFixed(1)}px, 0) scale(1)`;
           indicator.style.opacity = '';
-          targetBtn.classList.add('indicator-arrived');
+          place();
         }
       };
       navIndicatorAnimId = requestAnimationFrame(popStep);
@@ -14045,56 +14141,52 @@ document.addEventListener('DOMContentLoaded', async () => {
 
     const startTop = navIndicatorCurTop;
     const startBot = navIndicatorCurBot;
-    const dist = Math.abs(destTop - startTop);
-    if (dist < 2) {
-      navIndicatorCurTop = destTop;
-      navIndicatorCurBot = destBot;
-      indicator.style.transform = `translate3d(0, ${destTop.toFixed(1)}px, 0) scale(1)`;
-      indicator.style.height = (destBot - destTop).toFixed(1) + 'px';
-      targetBtn.classList.add('indicator-arrived');
+    if (Math.abs(destTop - startTop) < 2 && Math.abs(destBot - startBot) < 2) {
+      place();
       return;
     }
 
-    const movingDown = destTop > startTop;
-    const totalDur = Math.min(580, Math.max(480, 460 + dist * 0.22));
-    const startTime = performance.now();
-    let arrivedSet = false;
-
-    const easeLead = (t) => 1 - Math.pow(1 - Math.min(1, t / 0.72), 3.2);
-    const easeTrail = (t) => t < 0.34 ? 0 : 1 - Math.pow(1 - (t - 0.34) / 0.66, 2.4);
-
-    const step = (now) => {
-      const rawT = Math.min(1, (now - startTime) / totalDur);
-      const kLead = easeLead(rawT);
-      const kTrail = easeTrail(rawT);
-      if (movingDown) {
-        navIndicatorCurBot = startBot + (destBot - startBot) * kLead;
-        navIndicatorCurTop = startTop + (destTop - startTop) * kTrail;
-      } else {
-        navIndicatorCurTop = startTop + (destTop - startTop) * kLead;
-        navIndicatorCurBot = startBot + (destBot - startBot) * kTrail;
-      }
-      const h = Math.max(48, navIndicatorCurBot - navIndicatorCurTop);
-      const stretchRatio = Math.min(1, (h - 48) / 140);
-      const scaleX = 1 - stretchRatio * 0.08;
-      indicator.style.transform = `translate3d(0, ${navIndicatorCurTop.toFixed(1)}px, 0) scaleX(${scaleX.toFixed(3)})`;
-      indicator.style.height = h.toFixed(1) + 'px';
-      if (!arrivedSet && rawT >= 0.62) {
-        arrivedSet = true;
-        targetBtn.classList.add('indicator-arrived');
-      }
-      if (rawT < 1) {
-        navIndicatorAnimId = requestAnimationFrame(step);
-      } else {
-        navIndicatorAnimId = 0;
-        navIndicatorCurTop = destTop;
-        navIndicatorCurBot = destBot;
-        indicator.style.transform = `translate3d(0, ${destTop.toFixed(1)}px, 0) scale(1)`;
-        indicator.style.height = (destBot - destTop).toFixed(1) + 'px';
-        targetBtn.classList.add('indicator-arrived');
-      }
+    // The water drop (the same springs as the Android app): the edge on the side it
+    // moves toward springs ahead, the other edge follows more slowly, so the drop
+    // stretches toward the new row, gets thinner, then pulls together and wobbles.
+    const rest = Math.max(minH, destBot - destTop);
+    // A wide row changes width only half as much as the round rail drop.
+    const widthPart = rowMode ? 0.5 : 1;
+    // Its track: from the first row (or icon) to the last one it can stop on. At either
+    // end it flattens against the edge instead of flying past it.
+    let trackLo = Infinity;
+    let trackHi = -Infinity;
+    nav.querySelectorAll('.nav-item').forEach((b) => {
+      if (!b.offsetParent || b.classList.contains('nav-collapsed') || (!rowMode && b.id === 'nav-discover')) return;
+      const p = rowMode ? getNavRowBox(b, nav) : getNavItemOffsetInSidebar(b, nav);
+      trackLo = Math.min(trackLo, p.top);
+      trackHi = Math.max(trackHi, p.top + p.height);
+    });
+    const track = trackLo < trackHi ? { lo: trackLo, hi: trackHi } : null;
+    const path = liquid.dropPath({ a: startTop, b: startBot }, { a: destTop, b: destBot }, track);
+    // It gets the height it lands with once; while it moves only its transform changes
+    // (the stretch is a scale from its top edge), so nothing is laid out again.
+    place(); // where it rests when the slide is over
+    targetBtn.classList.remove('indicator-arrived');
+    indicator.style.transformOrigin = '50% 0';
+    const frames = path.steps.map((p) => {
+      const h = Math.max(minH, p.b - p.a);
+      const scaleX = 1 + (p.wide - 1) * widthPart;
+      return { transform: `translate3d(0, ${p.a.toFixed(1)}px, 0) scale(${scaleX.toFixed(4)}, ${(h / rest).toFixed(4)})` };
+    });
+    navIndicatorSlidePath = path;
+    navIndicatorSlideBtn = targetBtn;
+    navIndicatorSlide = indicator.animate(frames, { duration: path.ms, easing: 'linear' });
+    navIndicatorSlide.onfinish = () => {
+      navIndicatorSlide = null;
+      indicator.style.transformOrigin = '';
+      // Landed: if the row moved meanwhile (the page was still settling), go to it.
+      moveNavIndicator(document.querySelector('.sidebar-nav .nav-item.active'), true);
     };
-    navIndicatorAnimId = requestAnimationFrame(step);
+    // The new row's icon lights up as the slower edge gets most of the way there.
+    const arrived = path.steps.findIndex((p) => p.back >= 0.62);
+    navIndicatorArrivedTimer = setTimeout(() => targetBtn.classList.add('indicator-arrived'),
+      Math.max(0, arrived) / (path.steps.length - 1) * path.ms);
   }
 
   function updateNavIndicator(animate) {
@@ -14355,6 +14447,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     b.classList.toggle('sb-no-brand', !sbPrefs.brand);
     setAdv('classic_sidebar', sbPrefs.layout === 'floating');
     paintSidebarStudio();
+    // Pill uses the sliding glass drop, Soft and Line do not: place it again.
+    if (!layoutChanged && typeof updateNavIndicator === 'function') requestAnimationFrame(() => updateNavIndicator(false));
     if (layoutChanged) {
       setTimeout(() => {
         if (typeof updateNavIndicator === 'function') updateNavIndicator(false);
@@ -14559,10 +14653,106 @@ document.addEventListener('DOMContentLoaded', async () => {
       lastPlayed: Date.now()
     };
     savePlayStats(stats);
+    addToPeriods(key, stats[key], 1, 0);
     listenClock.key = key;
     listenClock.pending = 0;
     listenBaseline();
+    if (state.currentView === 'wrapped') renderWrappedView();
   }
+
+  // ---- Today, Month and Year ---------------------------------------------
+  // The tally above is for all time: it cannot say when a play happened. So
+  // three small buckets count this day, this month and this year. Each holds
+  // its own totals and a list of songs, and starts over when its day, month
+  // or year is over. Every song row is [plays, seconds, title, artist].
+  const PLAY_PERIODS_KEY = 'moodex_play_periods';
+  const PERIOD_MAX_SONGS = 1000; // keeps the year small on disk
+  const PERIODS = ['today', 'month', 'year'];
+
+  // The name of the current day, month and year, in local time ("2026-12-07").
+  function periodId(period, d = new Date()) {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    if (period === 'year') return String(y);
+    if (period === 'month') return `${y}-${m}`;
+    return `${y}-${m}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  // When the current day, month or year began (for the first fill, below).
+  function periodStart(period, d = new Date()) {
+    if (period === 'year') return new Date(d.getFullYear(), 0, 1).getTime();
+    if (period === 'month') return new Date(d.getFullYear(), d.getMonth(), 1).getTime();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  }
+  function emptyBucket(period) {
+    return { id: periodId(period), plays: 0, seconds: 0, songs: 0, list: {} };
+  }
+
+  function loadPlayPeriods() {
+    let data = null;
+    try { data = JSON.parse(localStorage.getItem(PLAY_PERIODS_KEY) || 'null'); } catch (e) { }
+    if (!data || typeof data !== 'object') data = firstPlayPeriods();
+    // A bucket from a day, month or year that is over starts again empty.
+    for (const p of PERIODS) {
+      if (!data[p] || data[p].id !== periodId(p)) data[p] = emptyBucket(p);
+    }
+    return data;
+  }
+  function savePlayPeriods(data) {
+    try { localStorage.setItem(PLAY_PERIODS_KEY, JSON.stringify(data)); } catch (e) { }
+  }
+
+  // The first time (an update from a version without periods): fill each
+  // period with the songs first played inside it. Every play of such a song
+  // is inside the period too, so those numbers are exact. Older songs played
+  // again lately cannot be split, so they count from now on.
+  function firstPlayPeriods() {
+    const data = {};
+    const rows = Object.entries(loadPlayStats());
+    for (const p of PERIODS) {
+      const bucket = emptyBucket(p);
+      const from = periodStart(p);
+      for (const [key, r] of rows) {
+        if (!r || (r.firstPlayed || 0) < from) continue;
+        bucket.list[key] = [r.count || 0, r.seconds || 0, r.title || '', r.artist || ''];
+        bucket.plays += r.count || 0;
+        bucket.seconds += r.seconds || 0;
+        bucket.songs += 1;
+      }
+      data[p] = bucket;
+    }
+    return data;
+  }
+
+  // Adds plays and/or seconds heard for one song to all three periods.
+  function addToPeriods(key, rec, plays, seconds) {
+    if (!key || !rec) return;
+    const data = loadPlayPeriods();
+    for (const p of PERIODS) {
+      const b = data[p];
+      let row = b.list[key];
+      if (!row) {
+        row = b.list[key] = [0, 0, rec.title || '', rec.artist || ''];
+        b.songs += 1;
+      }
+      row[0] += plays;
+      row[1] = Math.round((row[1] + seconds) * 10) / 10;
+      b.plays += plays;
+      b.seconds += seconds;
+      trimBucket(b);
+    }
+    savePlayPeriods(data);
+  }
+
+  // A very busy year could list thousands of songs: past the limit the songs
+  // played least are dropped from the list. The totals stay as they are.
+  function trimBucket(b) {
+    const keys = Object.keys(b.list);
+    if (keys.length <= PERIOD_MAX_SONGS) return;
+    keys.sort((a, c) => b.list[c][0] - b.list[a][0] || b.list[c][1] - b.list[a][1]);
+    for (const k of keys.slice(Math.floor(PERIOD_MAX_SONGS * 0.9))) delete b.list[k];
+  }
+  // Do the first fill at start, before any play, so no play is counted twice.
+  try { if (!localStorage.getItem(PLAY_PERIODS_KEY)) savePlayPeriods(firstPlayPeriods()); } catch (e) { }
 
   // ---- Time listened ----------------------------------------------------
   // Counted from the audio itself: each step of currentTime that the clock
@@ -14594,6 +14784,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (!rec) return;
     rec.seconds = Math.round(((rec.seconds || 0) + secs) * 10) / 10;
     savePlayStats(stats);
+    addToPeriods(listenClock.key, rec, 0, secs);
     if (state.currentView === 'wrapped') renderWrappedView();
   }
   if (el.nativeAudio) {
@@ -14647,11 +14838,67 @@ document.addEventListener('DOMContentLoaded', async () => {
     </li>`;
   }
 
-  function renderWrappedView() {
+  // Which period Wrapped shows: today, month (the default, as on Android),
+  // year or all. Remembered between runs.
+  const WRAPPED_PERIOD_KEY = 'moodex_wrapped_period';
+  function wrappedPeriodNow() {
+    const p = localStorage.getItem(WRAPPED_PERIOD_KEY);
+    return (p === 'today' || p === 'month' || p === 'year' || p === 'all') ? p : 'month';
+  }
+
+  // The songs of one period, in the same shape as the all-time tally, plus
+  // its totals. Covers come from the all-time tally, which has them.
+  function wrappedRowsFor(period) {
     const stats = loadPlayStats();
-    const rows = Object.values(stats);
+    if (period === 'all') {
+      const rows = Object.values(stats);
+      return {
+        rows,
+        plays: rows.reduce((n, r) => n + (r.count || 0), 0),
+        seconds: rows.reduce((n, r) => n + (r.seconds || 0), 0),
+        songs: rows.length
+      };
+    }
+    const b = loadPlayPeriods()[period];
+    const rows = Object.entries(b.list).map(([key, v]) => ({
+      title: v[2] || stats[key]?.title || 'Untitled',
+      artist: v[3] || stats[key]?.artist || 'Unknown artist',
+      count: v[0],
+      seconds: v[1],
+      thumbnail: stats[key]?.thumbnail || ''
+    })).filter(r => r.count > 0 || r.seconds > 0);
+    return { rows, plays: b.plays, seconds: b.seconds, songs: Math.max(b.songs, rows.length) };
+  }
+
+  // "Today · Monday 7 December", "December 2026", "2026", "Since March 2026".
+  function wrappedPeriodLabel(period, rows) {
+    const now = new Date();
+    if (period === 'today') return `${t('Today')} · ${now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}`;
+    if (period === 'month') return now.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+    if (period === 'year') return String(now.getFullYear());
+    if (!rows.length) return t('All time');
+    const since = rows.reduce((min, r) => Math.min(min, r.firstPlayed || Date.now()), Date.now());
+    return `${t('Since')} ${new Date(since).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`;
+  }
+
+  function renderWrappedView() {
+    const period = wrappedPeriodNow();
+    if (el.wrappedPeriods) {
+      el.wrappedPeriods.querySelectorAll('.wrapped-period-tab').forEach(b => {
+        const on = b.dataset.period === period;
+        b.classList.toggle('active', on);
+        b.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+    }
+    const { rows, plays: totalPlays, seconds: totalSeconds, songs } = wrappedRowsFor(period);
     const hasData = rows.length > 0;
 
+    if (el.wrappedPeriod) el.wrappedPeriod.textContent = wrappedPeriodLabel(period, rows);
+    if (el.wrappedEmptyText) {
+      el.wrappedEmptyText.textContent = period === 'today'
+        ? t('Nothing played today yet. Put something on and watch it count.')
+        : t('Play a few tracks and your Wrapped will build itself.');
+    }
     if (el.wrappedEmpty) el.wrappedEmpty.classList.toggle('hidden', hasData);
     [el.wrappedStatGrid, el.wrappedTopTracks, el.wrappedTopArtists].forEach(node => {
       if (node) node.closest('.wrapped-panel, .wrapped-stat-grid')?.classList.toggle('hidden', !hasData);
@@ -14662,9 +14909,6 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (el.wrappedTopArtists) el.wrappedTopArtists.innerHTML = '';
       return;
     }
-
-    const totalPlays = rows.reduce((n, r) => n + (r.count || 0), 0);
-    const totalSeconds = rows.reduce((n, r) => n + (r.seconds || 0), 0);
 
     const byArtist = new Map();
     for (const r of rows) {
@@ -14677,16 +14921,11 @@ document.addEventListener('DOMContentLoaded', async () => {
       byArtist.set(key, cur);
     }
 
-    const since = rows.reduce((min, r) => Math.min(min, r.firstPlayed || Date.now()), Date.now());
-    if (el.wrappedPeriod) {
-      el.wrappedPeriod.textContent = `Since ${new Date(since).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}`;
-    }
-
     if (el.wrappedStatGrid) {
       el.wrappedStatGrid.innerHTML = [
         wrappedStatCard(String(totalPlays), totalPlays === 1 ? 'Track played' : 'Tracks played'),
         wrappedStatCard(formatListeningTime(totalSeconds), 'Time listened'),
-        wrappedStatCard(String(rows.length), 'Unique tracks'),
+        wrappedStatCard(String(songs), 'Unique tracks'),
         wrappedStatCard(String(byArtist.size), 'Unique artists')
       ].join('');
     }
@@ -14721,6 +14960,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   });
 
+  // The period tabs: pick one, remember it, show it.
+  if (el.wrappedPeriods) {
+    el.wrappedPeriods.addEventListener('click', (e) => {
+      const tab = e.target.closest('.wrapped-period-tab');
+      if (!tab || tab.classList.contains('active')) return;
+      try { localStorage.setItem(WRAPPED_PERIOD_KEY, tab.dataset.period); } catch (err) { }
+      renderWrappedView();
+    });
+  }
+
   if (el.btnResetWrapped) {
     el.btnResetWrapped.addEventListener('click', async () => {
       const ok = typeof showConfirm === 'function'
@@ -14728,6 +14977,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         : window.confirm('Clear your listening stats? This cannot be undone.');
       if (!ok) return;
       try { localStorage.removeItem(PLAY_STATS_KEY); } catch (e) { }
+      // Today, Month and Year start again empty too (not refilled from nothing).
+      savePlayPeriods({ today: emptyBucket('today'), month: emptyBucket('month'), year: emptyBucket('year') });
       renderWrappedView();
     });
   }
@@ -17821,10 +18072,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     const playbar = el.playbar || document.getElementById('playbar');
     const isBarHidden = playbar && playbar.offsetParent === null;
     if (isHidden || isBarHidden) {
-      if (m3c && m3c.raf) {
-        cancelAnimationFrame(m3c.raf);
-        m3c.raf = 0;
-      }
+      m3cStop();
       m3cHeroSnap();
     } else if (typeof m3cEnabled === 'function' && m3cEnabled()) {
       m3cStart();
@@ -18033,15 +18281,18 @@ document.addEventListener('DOMContentLoaded', async () => {
     m3c.raf = 0;
     if (!m3cEnabled() || document.hidden) return;
 
-    // Frame budget: full display rate while morphing or hovering; ~60 fps while
-    // playing (120/144 Hz screens drew 2x as often for no visible gain); ~15 fps
-    // while paused and still, when the cover only turns very slowly.
+    // Frame budget: full display rate while hovering (it follows the pointer); ~60 fps
+    // while the shape morphs (every few seconds) or music plays (120/144 Hz screens
+    // drew 2x as often for no visible gain); ~15 fps while paused and still, when the
+    // cover only turns very slowly.
     const MS = window.MoodexShapes;
     const morphing = !!(MS && m3c.start && now - m3c.start < (MS.MORPH_MS || 0) + 60);
     const hoverMoving = Math.abs((m3c.isHovered ? 1 : 0) - m3c.hoverProgress) > 0.002;
-    const minGap = window.__mxSorting ? 250 : (morphing || hoverMoving) ? 0 : (state.isPlaying ? 12 : 66);
-    if (minGap && m3c.lastDraw && now >= m3c.lastDraw && now - m3c.lastDraw < minGap) {
-      m3c.raf = requestAnimationFrame(m3cLoop);
+    const minGap = window.__mxSorting ? 250 : hoverMoving ? 0 : (morphing || state.isPlaying) ? 12 : 66;
+    // A frame's time is when the frame began, which can be a few ms before the timer
+    // that asked for it ran: within 8 ms counts as due (or it would wait a frame more).
+    if (minGap && m3c.lastDraw && now >= m3c.lastDraw && now - m3c.lastDraw < minGap - (minGap > 20 ? 8 : 0)) {
+      m3cNext(minGap - (now - m3c.lastDraw));
       return;
     }
     m3c.lastDraw = now;
@@ -18072,9 +18323,34 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (state.isPlaying) m3c.phase += 0.0075 * delta;
 
     m3cDraw(now);
-    m3c.raf = requestAnimationFrame(m3cLoop);
+    m3cNext(minGap);
   }
-  function m3cStart() { if (m3c && !m3c.raf) m3c.raf = requestAnimationFrame(m3cLoop); }
+  // The next draw. A slow cover (paused: ~15 fps) sleeps on a timer until its next
+  // frame is due, instead of waking on every screen refresh (60-144 times a second)
+  // only to find it is too early; fast drawing (playing, hover, morph) keeps rAF.
+  function m3cNext(waitMs) {
+    if (waitMs > 20) {
+      m3c.raf = -1; // "scheduled", so m3cStart does not start a second loop
+      m3c.wait = setTimeout(() => {
+        m3c.wait = 0;
+        m3c.raf = requestAnimationFrame(m3cLoop);
+      }, waitMs);
+    } else {
+      m3c.raf = requestAnimationFrame(m3cLoop);
+    }
+  }
+  function m3cStop() {
+    if (!m3c) return;
+    if (m3c.wait) { clearTimeout(m3c.wait); m3c.wait = 0; }
+    if (m3c.raf > 0) cancelAnimationFrame(m3c.raf);
+    m3c.raf = 0;
+  }
+  // A hover or a new song wants full speed now: cut a timer sleep short.
+  function m3cStart() {
+    if (!m3c) return;
+    if (m3c.wait) m3cStop();
+    if (!m3c.raf) m3c.raf = requestAnimationFrame(m3cLoop);
+  }
   function applyM3Cover() {
     // Square means no shape anywhere: the big cover too (with shaped covers
     // on there and no shape chosen it used to cycle through random ones).
@@ -18087,10 +18363,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       m3cDraw(performance.now());
       m3cStart();
     } else {
-      if (m3c.raf) {
-        cancelAnimationFrame(m3c.raf);
-        m3c.raf = 0;
-      }
+      m3cStop();
     }
   }
   document.addEventListener('visibilitychange', () => {
@@ -20429,13 +20702,63 @@ document.addEventListener('DOMContentLoaded', async () => {
       if (ms) {
         islandCollapseTimer = setTimeout(function collapse() {
           if (island.classList.contains('is-expanded') || island.matches(':hover, :focus-within')) { islandCollapseTimer = setTimeout(collapse, 1500); return; }
-          island.classList.remove('is-open');
+          island.classList.remove('is-open', 'is-counting');
+          // Liquid glass: it pulls back into the capsule with a small squash.
+          islandWobble([[1, 1], [1.06, 0.92], [0.98, 1.03], [1, 1]], 420);
         }, ms);
       }
     }
     if (island) {
-      island.addEventListener('mouseenter', () => islandOpen(0));
+      // Pointing at it stops the countdown: it stays open while it is looked at.
+      island.addEventListener('mouseenter', () => { island.classList.remove('is-counting'); islandOpen(0); });
       island.addEventListener('mouseleave', () => islandOpen(2500));
+    }
+
+    /** True when the island may move like water (liquid glass on, motion allowed). */
+    function islandLiquid() {
+      const L = window.MelodixLiquid;
+      return !!(L && document.body.classList.contains('liquid-glass') && !L.calm() && island && island.animate);
+    }
+
+    /** A short squash-and-stretch of the island ([[scaleX, scaleY], ...]). Transform only. */
+    function islandWobble(frames, ms) {
+      if (!islandLiquid()) return;
+      island.animate(frames.map(([x, y]) => ({ transform: `translate(-50%, 0) scale(${x}, ${y})` })),
+        { duration: ms, easing: 'ease-out' });
+    }
+
+    // The first time a version is announced, the island arrives like the Android
+    // one: a drop falls in from the top edge, stretched while it falls, squashes as
+    // it lands, spreads into the full note for 5 seconds (a line counts them down),
+    // then pulls back into the small capsule. Once per version; with reduce motion
+    // or performance mode it simply appears.
+    const ISLAND_DROP_KEY = 'moodex_island_drop_seen';
+    const ISLAND_SHOW_MS = 5000;
+    function islandDropIn(version) {
+      let seen = '';
+      try { seen = localStorage.getItem(ISLAND_DROP_KEY) || ''; } catch (_) { }
+      if (seen === version || island.classList.contains('is-shown')) return false;
+      try { localStorage.setItem(ISLAND_DROP_KEY, version); } catch (_) { }
+      if (!islandLiquid()) return false;
+      // Only the orb at first: a round drop. "is-drop" also keeps the stylesheet's
+      // own transform transition out of the way of the fall below.
+      island.classList.add('is-drop', 'is-shown');
+      const fall = island.animate([
+        { transform: 'translate(-50%, -46px) scale(0.55, 0.55)', opacity: 0, offset: 0 },
+        { transform: 'translate(-50%, -14px) scale(0.78, 1.22)', opacity: 1, offset: 0.45 },
+        { transform: 'translate(-50%, 2px) scale(1.18, 0.84)', offset: 0.72 },
+        { transform: 'translate(-50%, 0) scale(0.95, 1.05)', offset: 0.88 },
+        { transform: 'translate(-50%, 0) scale(1, 1)', opacity: 1, offset: 1 }
+      ], { duration: 620, easing: 'cubic-bezier(0.4, 0, 0.6, 1)' });
+      fall.onfinish = () => {
+        // It spreads into the note (the text grows out of the drop with a little overshoot).
+        island.classList.remove('is-drop');
+        island.classList.add('is-counting');
+        island.style.setProperty('--ui-count', ISLAND_SHOW_MS + 'ms');
+        islandOpen(ISLAND_SHOW_MS);
+        islandWobble([[1, 1], [1.05, 0.94], [0.98, 1.02], [1, 1]], 520);
+      };
+      return true;
     }
 
     function setIslandState(st, pct) {
@@ -20474,6 +20797,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       setIslandState(isUpdateDownloaded ? 'ready' : (islandDownloading ? 'downloading' : 'available'), islandPct);
       island.hidden = false;
       document.body.classList.add('has-upd-island');
+      if (islandDropIn(String(latestUpdateInfo.version).replace(/^v/i, ''))) return;
       requestAnimationFrame(() => island.classList.add('is-shown'));
       islandOpen(isUpdateDownloaded ? 10000 : 6000);
     }
@@ -26048,14 +26372,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     const dots = document.getElementById('home-hero-dots');
 
     if (avail.length === 0) {
-      if (hero) hero.style.display = 'none';
+      if (hero) { hero.style.display = 'none'; hero.classList.add('hero-off'); }
       if (dots) dots.style.display = 'none';
       const homeAmbient = document.getElementById('home-ambient');
       if (homeAmbient) homeAmbient.style.display = 'none';
       return;
     }
 
-    if (hero) hero.style.display = '';
+    if (hero) { hero.style.display = ''; hero.classList.remove('hero-off'); }
 
     if (!avail.includes(homeMode)) {
       homeMode = avail[0];
@@ -26587,7 +26911,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     sec.hidden = false;
 
     let hasCachedTracks = false;
-    const cached = safeJson('moodex_trending_cache_v2', null);
+    const cached = safeJson('moodex_trending_cache_v3', null);
     if (cached && Array.isArray(cached.tracks) && cached.tracks.length > 0) {
       renderTrendingCards(row, cached.tracks);
       hasCachedTracks = true;
@@ -26608,7 +26932,7 @@ document.addEventListener('DOMContentLoaded', async () => {
       const data = await res.json();
       if (data && data.success && Array.isArray(data.tracks) && data.tracks.length > 0) {
         try {
-          localStorage.setItem('moodex_trending_cache_v2', JSON.stringify({ ts: Date.now(), tracks: data.tracks }));
+          localStorage.setItem('moodex_trending_cache_v3', JSON.stringify({ ts: Date.now(), tracks: data.tracks }));
         } catch (_) { }
         renderTrendingCards(row, data.tracks);
         sec.hidden = false;
