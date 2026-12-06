@@ -161,24 +161,35 @@ export function initRelease() {
     });
   }
   const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
-  const run = () => fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' } })
+  // The version in a tag: "v2.1.13" and "android-v3.0.0" both give the part from the first digit.
+  const version = (rel) => String(rel.tag_name || '').replace(/^\D+/, '');
+  // Windows and Android are released apart (an Android release is never GitHub's
+  // "latest"), so the list is read and the newest of each is picked on its own.
+  const run = () => fetch(`https://api.github.com/repos/${REPO}/releases?per_page=30`, { headers: { Accept: 'application/vnd.github+json' } })
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-    .then((rel) => {
-      const assets = rel.assets || [];
-      const v = String(rel.tag_name || '').replace(/^v/i, '');
-      const exe = assets.find((a) => /-setup\.exe$/i.test(a.name));
-      // Most phones are 64-bit ARM; the universal APK is the fallback.
-      const apk = assets.find((a) => /arm64-v8a\.apk$/i.test(a.name)) || assets.find((a) => /universal\.apk$/i.test(a.name));
-      if (exe || apk) $$('[data-version]').forEach((el) => (el.textContent = `v${v}`));
-      if (exe) {
-        $$('[data-download]').forEach((a) => (a.href = exe.browser_download_url));
-        $$('[data-size]').forEach((el) => (el.textContent = mb(exe.size)));
+    .then((list) => {
+      const releases = (Array.isArray(list) ? list : []).filter((rel) => !rel.draft && !rel.prerelease);
+      const find = (test) => {
+        for (const rel of releases) {
+          const asset = (rel.assets || []).find((a) => test(a.name));
+          if (asset) return { rel, asset };
+        }
+        return null;
+      };
+      const win = find((n) => /-setup\.exe$/i.test(n));
+      // The Android app is one APK for every phone; older releases had one per chip.
+      const droid = find((n) => /^Melodix-.*universal\.apk$/i.test(n)) || find((n) => /^Melodix-.*\.apk$/i.test(n));
+      if (win) {
+        $$('[data-version]').forEach((el) => (el.textContent = `v${version(win.rel)}`));
+        $$('[data-download]').forEach((a) => (a.href = win.asset.browser_download_url));
+        $$('[data-size]').forEach((el) => (el.textContent = mb(win.asset.size)));
       }
-      if (apk) {
-        $$('[data-android]').forEach((a) => (a.href = apk.browser_download_url));
-        $$('[data-apk-size]').forEach((el) => (el.textContent = mb(apk.size)));
+      if (droid) {
+        $$('[data-apk-version]').forEach((el) => (el.textContent = `v${version(droid.rel)}`));
+        $$('[data-android]').forEach((a) => (a.href = droid.asset.browser_download_url));
+        $$('[data-apk-size]').forEach((el) => (el.textContent = mb(droid.asset.size)));
         if (document.documentElement.classList.contains('on-android')) {
-          $$('a.hide-sm[data-download]').forEach((a) => (a.href = apk.browser_download_url));
+          $$('a.hide-sm[data-download]').forEach((a) => (a.href = droid.asset.browser_download_url));
         }
       }
     })
