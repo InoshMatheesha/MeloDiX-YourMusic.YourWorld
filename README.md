@@ -20,7 +20,7 @@
   <a href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest">
     <img src="https://img.shields.io/badge/Download_for_Windows-6750A4?style=for-the-badge&logo=windows&logoColor=white" height="40" alt="Download for Windows">
   </a>
-  <a href="https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest">
+  <a href="https://getmelodix.vercel.app/#android">
     <img src="https://img.shields.io/badge/Get_it_for_Android-3DDC84?style=for-the-badge&logo=android&logoColor=white" height="40" alt="Get it for Android">
   </a>
   <a href="https://getmelodix.vercel.app">
@@ -31,8 +31,8 @@
 > **This is the Rust / Tauri rewrite of Melodix.** Same UI, same search/streaming
 > backend, now a native Tauri shell instead of Electron - about 150-250 MB RAM in
 > use instead of 600 MB-1 GB, and a ~10 MB installer plus a bundled Node runtime
-> instead of ~150 MB. Since **v2.1.9** there is also an **Android app** built from
-> the same code (see [Melodix on Android](#melodix-on-android)). Google/YouTube
+> instead of ~150 MB. There is also an **Android app**: since
+> **3.0** a native phone app of its own (see [Melodix on Android](#melodix-on-android)). Google/YouTube
 > Music sign-in, the mini player and lyrics overlay windows, and themes/plugins
 > management are still being ported - see [BUILD.md](BUILD.md) for the staged roadmap. Both apps
 > update themselves from this repo's releases.
@@ -135,23 +135,21 @@ you change:
 
 ## Melodix on Android
 
-The Android app is the same Melodix - the same library, search, lyrics, downloads
-and audio suite - laid out for a phone, with iOS-style glass and motion that runs on
-the GPU.
+Melodix 3 for Android is a native phone app, built from the ground up in Kotlin
+and Jetpack Compose. It opens quickly, starts most songs in well under a second,
+uses about 100 MB of memory and is a 5 MB download.
 
-- **Full-screen player** - tap the mini player or swipe it up; swipe down to close. Synced lyrics, the queue, Like, Download and Audio effects are one tap away.
-- **Mini player** - a ring around the cover shows how far the song has played (with a shaped cover, its own wavy ring), with the time beside it.
-- **Volume** - a small gauge shows your phone's media volume and follows the volume buttons; tap it for Android's volume panel.
-- **Lock screen & notification** - cover art, play/pause, skip and a seek bar that stays in step.
-- **Dynamic Island** - a small island at the top shows what's playing and reacts to play, pause and changes.
-- **Settings like your phone's** - a list of sections with coloured icons, each opening as its own page; Back returns to the list, and search finds any option.
-- **Your tab bar** - Home, Playlists, Queue, Wrapped and More to start with; pick up to four tabs between Home and More in **Settings → Theme → Tab bar**. Everything else is in **More**.
-- **Home you can swipe** - your recent songs and playlists in a three-row strip that scrolls sideways.
-- **Sliders made for a finger** - swipe past them to scroll, drag sideways to change them; a bubble shows the value as you go.
-- **Your styles in Now Playing** - the progress bar, visualizer and cover shape you pick in **Settings → Tracks** show in the full-screen player.
-- **Hold to reorder** - hold a song in the queue, a playlist or Liked songs and drag it; hold without moving for the song menu.
-- **Follows your phone** - the *System* theme follows Android's light / dark mode, and Settings show only what works on a phone.
-- **Nothing to install** - yt-dlp and ffmpeg are built in, so downloads work straight away and land in `Download/Melodix`.
+- **One search** - YouTube Music, YouTube and SoundCloud together: songs, artists and albums. Covers, remixes and live versions don't push the original out of the top.
+- **Home made from your listening** - *For you*, Daily Mixes, *Because you listened to*, your top artists and Trending in Sri Lanka (Sinhala songs).
+- **Full-screen player** - tap or swipe up the mini player; swipe down to close. Lyrics that light up word by word, the queue right under the player, Like, and a volume gauge that follows your phone's buttons.
+- **Mini player** - like, previous, play and next without opening the player; a ring around the cover shows how far the song has played.
+- **Queue** - hold a song to move it. When the queue runs out, autoplay finds more like the last song.
+- **Library** - Liked songs, playlists, history, the music already on your phone, and downloads that play without internet.
+- **Wrapped** - your top song, tracks and artists, plays and time listened, for today, the month, the year or all time.
+- **Import & export** - paste a Spotify or YouTube Music playlist link, or move everything between phones with a Melodix file (**Settings → Import & export**).
+- **Lock screen & notification** - cover art, play/pause, skip and a seek bar, plus headphone buttons.
+- **Your look** - an accent colour, or one taken from each song's cover; crossfade, audio quality, data saver and reduce motion in **Settings**.
+- **Moving up from Melodix 2** - install 3.0 over 2.x (or let 2.x update itself): your liked songs, playlists, history and stats come along.
 
 Requires Android 8.0 or newer. See [Download and install](#download-and-install).
 
@@ -196,13 +194,13 @@ always points at the newest installer, and you can try the visualizers and audio
 | Platform | File | Notes |
 | :-- | :-- | :-- |
 | **Windows** (x64) | `Melodix_<version>_x64-setup.exe` | One-click installer. Your data is kept if you reinstall or update. |
-| **Android** 8.0+ | `Melodix-<version>-arm64-v8a.apk` | Almost every phone made since 2017. Older 32-bit phones: `armeabi-v7a`. Not sure? `universal` works everywhere (bigger). |
+| **Android** 8.0+ | `Melodix-<version>-universal.apk` | One file for every phone, about 5 MB. Android releases are tagged `android-v<version>`. |
 
 > **Android:** open the APK on your phone and allow your browser or file manager
-> to install apps when Android asks. Updates come from inside the app
-> (**Settings → About → Check for updates**, and on their own at start-up). Every
+> to install apps when Android asks. Updates come from inside the app: Melodix
+> looks for one once a day, and **Settings → Updates** checks any time. Every
 > version is signed with the same key, so an update installs over the old one
-> and keeps your library. yt-dlp and ffmpeg are built into the Android app.
+> and keeps your library; Melodix refuses a file that is not signed by its author.
 
 > **"Windows protected your PC"?** Melodix is signed by its publisher **MoOdY69**,
 > but with a self-signed certificate, which SmartScreen does not know yet. Click
@@ -213,7 +211,7 @@ always points at the newest installer, and you can try the visualizers and audio
 ### Required tools
 
 Downloading and converting tracks needs **yt-dlp** and **ffmpeg**. The Android app
-has both built in. On Windows you do not have to install them by hand:
+does not need them. On Windows you do not have to install them by hand:
 
 > **Settings → Required tools → Install**
 
@@ -226,7 +224,7 @@ app's `bin/` folder.
 | OS | Location |
 | :-- | :-- |
 | Windows | `%LOCALAPPDATA%\Moodex` |
-| Android | The app's private storage. Downloads go to `Download/Melodix`. |
+| Android | The app's own storage, downloads included. Export a copy any time from **Settings → Import & export**. |
 
 On Windows, change it any time from **Settings -> Storage -> Data location**.
 
@@ -281,13 +279,13 @@ npx tauri dev      # run from source
 npx tauri build    # release build + NSIS installer (signed when a certificate is set up)
 ```
 
-The Android app is in [`android/`](android): the same web UI and Node backend in
-an Android WebView, with a native Media3 player and notification. It needs
-Android Studio's JDK and SDK:
+The Android app is in [`android/`](android): from version 3 a fully native app
+(Kotlin, Jetpack Compose, Media3), with no WebView. It needs Android Studio's JDK
+and SDK; see [android/README.md](android/README.md) for its modules, tests and numbers:
 
 ```bash
 cd android
-./gradlew assembleRelease   # per-ABI and universal APKs in app/build/outputs/apk/release/
+./gradlew assembleRelease   # one APK for every phone: app/build/outputs/apk/release/app-release.apk
 ```
 
 Release APKs are signed with the key named in `signing/android.properties`
@@ -302,13 +300,17 @@ of what still needs porting from the Electron build.
 ```powershell
 npx tauri build
 gh release create v<version> --latest --title "Melodix v<version>" --notes "..." `
-  src-tauri/target/release/bundle/nsis/Melodix_<version>_x64-setup.exe `
-  Melodix-<version>-arm64-v8a.apk Melodix-<version>-armeabi-v7a.apk `
-  Melodix-<version>-x86_64.apk Melodix-<version>-universal.apk
+  src-tauri/target/release/bundle/nsis/Melodix_<version>_x64-setup.exe
+
+# The Android app (its own version numbers, from 3.0.0), as one universal APK:
+gh release create android-v<version> --title "Melodix for Android v<version>" --notes "..." `
+  Melodix-<version>-universal.apk
 ```
 
-The Android app looks at the same releases: it picks the APK whose name has the
-phone's CPU type (`arm64-v8a`, `armeabi-v7a`, `x86_64`) or `universal`.
+Each app only looks at the releases meant for it: the desktop updater at releases
+with a `-setup.exe`, the Android app at releases with a `Melodix-…apk` newer than
+itself (it reads the version from the tag, so `android-v3.0.0` is 3.0.0). Android 2.x copies take the newest release with an APK, so a 3.x universal APK
+moves them to the native app (it installs as an update and keeps their music).
 
 Signing and the full checklist are in [BUILD.md](BUILD.md#code-signing).
 
@@ -322,7 +324,7 @@ updates**.
 src-tauri/    Rust shell - window, tray, startup/update settings, the updater
 webroot/      The UI - app.js, audio.js (Web Audio chain), shapes.js, styles.css
 sidecar/      Local backend (Node) - search, streaming, yt-dlp/ffmpeg management
-android/      Android app - Kotlin shell (WebView, Media3 player, updater), phone UI layer in web/
+android/      Android app - native Kotlin + Jetpack Compose (Media3 player, updater, import & export)
 scripts/      fetch-node.ps1 (bundled Node runtime), sign.ps1 (code signing)
 site/         The website (getmelodix.vercel.app), plain HTML/CSS/JS
 github/       README images
@@ -350,11 +352,12 @@ GitHub releases endpoint for updates - plus Discord and Last.fm if you turn thos
 <details>
 <summary><b>Is there an Android app? How does it update?</b></summary>
 
-Yes, since v2.1.9. Download the APK from the
-[Releases page](https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases/latest)
-(most phones: `arm64-v8a`; older 32-bit phones: `armeabi-v7a`; `universal` works
-everywhere). Melodix checks for updates when it starts and from **Settings → About**;
-an update installs over the old version and keeps your library.
+Yes. Get the APK from [the website](https://getmelodix.vercel.app/#android) or the
+newest `android-v…` release on the
+[Releases page](https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld/releases)
+(`Melodix-<version>-universal.apk`, one file for every phone). Melodix looks for
+updates once a day and from **Settings → Updates**; an update installs over the old
+version and keeps your library. Melodix 2.x updates itself to 3.0 the same way.
 </details>
 
 <details>
@@ -417,9 +420,9 @@ Thank you for making it open source. 💜
 ### Built with
 
 - [Tauri](https://tauri.app/) - the Rust desktop shell, on top of Windows' own WebView2
-- [nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile) - the Node backend on Android
-- [AndroidX Media3](https://developer.android.com/media/media3) - Android playback controls and the media notification
-- [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) - Python and ffmpeg built for Android
+- [Jetpack Compose](https://developer.android.com/compose) - the Android app's UI
+- [AndroidX Media3](https://developer.android.com/media/media3) - Android playback, controls and the media notification
+- [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor) - YouTube Music and SoundCloud on Android
 - [hls.js](https://github.com/video-dev/hls.js) - adaptive streaming
 - [yt-dlp](https://github.com/yt-dlp/yt-dlp) and [ffmpeg](https://ffmpeg.org/) - media fetching and conversion
 - [Material Design 3](https://m3.material.io/) - the design language

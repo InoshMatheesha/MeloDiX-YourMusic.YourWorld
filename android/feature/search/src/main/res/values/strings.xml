@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="search_hint">Search tracks, artists, or albums...</string>
+    <string name="search_clear">Clear</string>
+    <string name="search_recent">Recent searches</string>
+    <string name="search_clear_recent">Clear</string>
+    <string name="search_remove_recent">Remove from recent searches</string>
+    <string name="search_empty">Search YouTube Music and SoundCloud. Your recent searches will show up here.</string>
+    <string name="search_filter_all">All</string>
+    <string name="search_filter_songs">Songs</string>
+    <string name="search_filter_artists">Artists</string>
+    <string name="search_filter_albums">Albums</string>
+    <string name="search_songs">Songs</string>
+    <string name="search_albums">Albums</string>
+    <string name="search_artists">Artists</string>
+    <string name="search_playlists">Playlists</string>
+    <string name="search_artist">Artist</string>
+    <string name="search_tracks_count">%1$d songs</string>
+    <string name="search_no_results_title">Nothing found</string>
+    <string name="search_no_results_body">Try other words, or check the spelling.</string>
+    <string name="search_error_title">Search failed</string>
+    <string name="search_error_body">Check your internet connection and try again.</string>
+    <string name="search_retry">Try again</string>
+    <string name="search_use_suggestion">Use this suggestion</string>
+</resources>

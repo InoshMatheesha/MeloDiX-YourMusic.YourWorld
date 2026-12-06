@@ -1,10 +1,5 @@
-# The page calls these by name through window.MelodixNative.
--keepclassmembers class io.github.inoshmatheesha.melodix.JsBridge {
-    @android.webkit.JavascriptInterface <methods>;
-}
--keepattributes JavascriptInterface
+# Melodix release rules. Most libraries ship their own rules; add ours here when needed.
 
-# JNI: node_bridge.cpp binds to these exact class and method names.
--keep class io.github.inoshmatheesha.melodix.NodeBridge {
-    native <methods>;
-}
+# Keep line numbers so crash reports stay readable, but hide the source file names.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The updater installs a new Melodix that it downloaded from GitHub
+         (Android always asks you first). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <application>
+        <!-- Hears back from the system installer (asks you to confirm, or reports an error). -->
+        <receiver
+            android:name="io.github.inoshmatheesha.melodix.feature.settings.update.InstallReceiver"
+            android:exported="false" />
+    </application>
+</manifest>

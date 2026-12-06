@@ -1,302 +1,129 @@
-import java.io.FileInputStream
-import java.net.URI
-import java.security.MessageDigest
 import java.util.Properties
-import javax.inject.Inject
 
 plugins {
-    id("com.android.application")
+    alias(libs.plugins.melodix.android.application)
+    alias(libs.plugins.melodix.android.compose)
+    alias(libs.plugins.melodix.hilt)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.baselineprofile)
 }
 
 // ---------------------------------------------------------------------------
-// Versions. The Android app follows the desktop version in package.json.
+// Release signing. Two ways to give the key, never committed to git:
+//  1. Local: signing/android.properties at the repo root, next to android/ (storeFile,
+//     storePassword, keyAlias, keyPassword). The old app used the same file and key.
+//     storeFile may be absolute or relative to the repo root.
+//  2. CI: environment variables MELODIX_KEYSTORE_FILE, MELODIX_KEYSTORE_PASSWORD,
+//     MELODIX_KEY_ALIAS, MELODIX_KEY_PASSWORD.
+// Without either, the release APK is built unsigned.
 // ---------------------------------------------------------------------------
-val repoRoot: File = rootProject.projectDir.parentFile
-val appVersion: String = Regex("\"version\"\\s*:\\s*\"([^\"]+)\"")
-    .find(repoRoot.resolve("package.json").readText())!!.groupValues[1]
-val appVersionCode: Int = appVersion.split('.').map { it.toInt() }
-    .let { (maj, min, pat) -> maj * 10000 + min * 100 + pat }
+data class SigningKey(val storeFile: File, val storePassword: String, val alias: String, val keyPassword: String)
 
-// Native runtime pieces, each pinned by SHA-256.
-val nodeMobileUrl = "https://github.com/nodejs-mobile/nodejs-mobile/releases/download/v18.20.4/nodejs-mobile-v18.20.4-android.zip"
-val nodeMobileSha = "bd7321eaa1a7602fbe0bb87302df2d79d87835cf4363fbdd17c350dbb485c2af"
-val ytDlpRelease = "2026.11.23"
-val ytDlpUrl = "https://github.com/yt-dlp/yt-dlp/releases/download/$ytDlpRelease/yt-dlp"
-val ytDlpSha = "e8665ed64d6b9172773e812f891fb707a0cb1ee8d9ef4fc1acb00cabee4c5256"
-// Python 3.12, ffmpeg and QuickJS built for Android (youtubedl-android).
-val toolsVersion = "0.18.1"
-
-val supportedAbis = listOf("arm64-v8a", "armeabi-v7a", "x86_64")
-val depsDir: File = rootProject.file(".deps")
-
-// Release signing: signing/android.properties at the repo root (git-ignored).
-val signingProps = Properties().apply {
-    val f = repoRoot.resolve("signing/android.properties")
-    if (f.exists()) FileInputStream(f).use { load(it) }
+val releaseKey: SigningKey? = run {
+    val repoRoot = rootProject.projectDir.parentFile
+    val propsFile = repoRoot.resolve("signing/android.properties")
+    if (propsFile.exists()) {
+        val p = Properties().apply { propsFile.inputStream().use { load(it) } }
+        SigningKey(
+            storeFile = repoRoot.resolve(p.getProperty("storeFile")),
+            storePassword = p.getProperty("storePassword"),
+            alias = p.getProperty("keyAlias"),
+            keyPassword = p.getProperty("keyPassword"),
+        )
+    } else {
+        System.getenv("MELODIX_KEYSTORE_FILE")?.takeIf { it.isNotBlank() }?.let {
+            SigningKey(
+                storeFile = file(it),
+                storePassword = System.getenv("MELODIX_KEYSTORE_PASSWORD").orEmpty(),
+                alias = System.getenv("MELODIX_KEY_ALIAS").orEmpty(),
+                keyPassword = System.getenv("MELODIX_KEY_PASSWORD").orEmpty(),
+            )
+        }
+    }
 }
 
 android {
     namespace = "io.github.inoshmatheesha.melodix"
-    compileSdk = 37
-    ndkVersion = "28.2.13676358"
 
     defaultConfig {
+        // The same id as the old Melodix, so this app installs over it as an update
+        // (same signing key, higher versionCode) and brings its data along (OldAppData).
         applicationId = "io.github.inoshmatheesha.melodix"
-        minSdk = 26
-        targetSdk = 36
-        versionCode = appVersionCode
-        versionName = appVersion
-        buildConfigField("String", "YTDLP_VERSION", "\"$ytDlpRelease\"")
-
-        externalNativeBuild {
-            cmake {
-                arguments += listOf("-DANDROID_STL=c++_shared")
-                abiFilters += supportedAbis
-            }
-        }
-    }
-
-    buildFeatures {
-        buildConfig = true
-    }
-
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
-        }
+        versionCode = providers.gradleProperty("melodix.versionCode").get().toInt()
+        versionName = providers.gradleProperty("melodix.versionName").get()
+        resValue("string", "app_name", "Melodix")
     }
 
     signingConfigs {
-        create("release") {
-            if (signingProps.isNotEmpty()) {
-                storeFile = repoRoot.resolve(signingProps.getProperty("storeFile"))
-                storePassword = signingProps.getProperty("storePassword")
-                keyAlias = signingProps.getProperty("keyAlias")
-                keyPassword = signingProps.getProperty("keyPassword")
+        if (releaseKey != null) {
+            create("release") {
+                storeFile = releaseKey.storeFile
+                storePassword = releaseKey.storePassword
+                keyAlias = releaseKey.alias
+                keyPassword = releaseKey.keyPassword
             }
         }
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            resValue("string", "app_name", "Melodix Dev")
+        }
         release {
+            // R8 (full mode) shrinks, optimises and obfuscates the code; resources are shrunk too.
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (signingProps.isNotEmpty()) signingConfigs.getByName("release")
-                            else signingConfigs.getByName("debug")
-        }
-        debug {
-            applicationIdSuffix = ".debug"
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include(*supportedAbis.toTypedArray())
-            isUniversalApk = true
-        }
+    buildFeatures {
+        buildConfig = true
+        resValues = true
     }
 
     packaging {
-        jniLibs {
-            // Python, ffmpeg and their archives are run and read from the
-            // installed lib folder, so they must be extracted at install.
-            useLegacyPackaging = true
-            // Zip archives named .so (Python and ffmpeg packages): nothing to strip.
-            keepDebugSymbols += listOf("**/libpython.zip.so", "**/libffmpeg.zip.so")
-        }
-    }
-
-    androidResources {
-        // Already-compressed or big text assets: store, don't recompress.
-        noCompress += listOf("yt-dlp")
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        resources.excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/*.version", "DebugProbesKt.bin")
     }
 }
 
-// The AARs only donate their native programs; their Kotlin code is not used.
-val nativeTools: Configuration = configurations.create("nativeTools") {
-    isTransitive = false
+baselineProfile {
+    // Profiles are generated on demand (see README) and committed, not on every build.
+    automaticGenerationDuringBuild = false
+    // Puts the startup classes first in the dex file for a faster cold start.
+    dexLayoutOptimization = true
 }
 
 dependencies {
-    nativeTools("io.github.junkfood02.youtubedl-android:library:$toolsVersion@aar")
-    nativeTools("io.github.junkfood02.youtubedl-android:ffmpeg:$toolsVersion@aar")
+    implementation(projects.core.model)
+    implementation(projects.core.ui)
+    implementation(projects.core.data)
+    implementation(projects.core.player)
+    implementation(projects.core.sources)
 
-    implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.activity:activity-ktx:1.13.0")
-    implementation("androidx.webkit:webkit:1.18.0")
-    implementation("androidx.core:core-splashscreen:1.2.0")
-    implementation("androidx.media3:media3-session:1.11.1")
-    implementation("androidx.media3:media3-common:1.11.1")
-    implementation("androidx.media3:media3-datasource:1.11.1")
-}
+    implementation(projects.feature.home)
+    implementation(projects.feature.search)
+    implementation(projects.feature.player)
+    implementation(projects.feature.library)
+    implementation(projects.feature.wrapped)
+    implementation(projects.feature.settings)
 
-// ---------------------------------------------------------------------------
-// Build-time staging tasks
-// ---------------------------------------------------------------------------
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.core.splashscreen)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.androidx.profileinstaller)
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
+    // Started on first use (see MelodixApp), not at app start.
+    implementation(libs.androidx.work.runtime)
+    "baselineProfile"(projects.baselineprofile)
 
-/** Downloads a file once and refuses it unless the SHA-256 matches. */
-abstract class FetchVerified : DefaultTask() {
-    @get:Input abstract val url: Property<String>
-    @get:Input abstract val sha256: Property<String>
-    @get:OutputFile abstract val output: RegularFileProperty
-
-    @TaskAction
-    fun fetch() {
-        val dest = output.get().asFile
-        val want = sha256.get().lowercase()
-        if (dest.exists() && hash(dest) == want) return
-        dest.parentFile.mkdirs()
-        val tmp = File(dest.path + ".part")
-        logger.lifecycle("Downloading ${url.get()}")
-        URI(url.get()).toURL().openStream().use { input -> tmp.outputStream().use { input.copyTo(it, 1 shl 16) } }
-        val got = hash(tmp)
-        if (got != want) {
-            tmp.delete()
-            throw GradleException("Checksum mismatch for ${url.get()}: got $got, want $want")
-        }
-        dest.delete()
-        if (!tmp.renameTo(dest)) throw GradleException("Could not move $tmp to $dest")
-    }
-
-    private fun hash(f: File): String {
-        val md = MessageDigest.getInstance("SHA-256")
-        f.inputStream().use { input ->
-            val buf = ByteArray(1 shl 16)
-            while (true) {
-                val n = input.read(buf)
-                if (n < 0) break
-                md.update(buf, 0, n)
-            }
-        }
-        return md.digest().joinToString("") { "%02x".format(it) }
-    }
-}
-
-/** libnode.so plus the Python / ffmpeg / QuickJS programs, laid out as jniLibs/<abi>/. */
-abstract class StageNativeLibs @Inject constructor(
-    private val fs: FileSystemOperations,
-    private val archives: ArchiveOperations,
-) : DefaultTask() {
-    @get:InputFile abstract val nodeZip: RegularFileProperty
-    @get:InputFiles abstract val toolAars: ConfigurableFileCollection
-    @get:Input abstract val abis: ListProperty<String>
-    @get:OutputDirectory abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun stage() {
-        val wanted = abis.get()
-        fs.sync {
-            into(outputDir)
-            includeEmptyDirs = false
-            from(archives.zipTree(nodeZip)) {
-                include(wanted.map { "bin/$it/libnode.so" })
-                eachFile { path = path.removePrefix("bin/") }
-            }
-            toolAars.forEach { aar ->
-                from(archives.zipTree(aar)) {
-                    include(wanted.map { "jni/$it/*.so" })
-                    // ffprobe is never used by Melodix.
-                    exclude("**/libffprobe.so")
-                    eachFile { path = path.removePrefix("jni/") }
-                }
-            }
-        }
-    }
-}
-
-/**
- * The app's assets: the desktop UI (webroot) with the Android shim and phone
- * layer swapped in, the Node backend (sidecar) and the yt-dlp zipapp.
- */
-abstract class StageAppAssets @Inject constructor(private val fs: FileSystemOperations) : DefaultTask() {
-    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val webroot: DirectoryProperty
-    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val androidWeb: DirectoryProperty
-    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val sidecar: DirectoryProperty
-    @get:InputDirectory @get:PathSensitive(PathSensitivity.RELATIVE) abstract val nodeEntry: DirectoryProperty
-    @get:InputFile abstract val ytDlp: RegularFileProperty
-    @get:Input abstract val ytDlpVersion: Property<String>
-    @get:OutputDirectory abstract val outputDir: DirectoryProperty
-
-    @TaskAction
-    fun stage() {
-        // index.html: the desktop shim is replaced by the Android one, and the
-        // phone layer (mobile.css / mobile.js) loads after the desktop files.
-        val swaps = linkedMapOf(
-            "<script src=\"moodex-shim.js\"></script>" to "<script src=\"android/android-shim.js\"></script>",
-            "<link rel=\"stylesheet\" href=\"styles.css\">" to
-                "<link rel=\"stylesheet\" href=\"styles.css\">\n  <link rel=\"stylesheet\" href=\"android/mobile.css\">",
-            "<script src=\"app.js\"></script>" to
-                "<script src=\"app.js\"></script>\n  <script src=\"android/mobile.js\"></script>",
-        )
-        fs.sync {
-            into(outputDir)
-            from(webroot) {
-                into("web")
-                exclude("src/renderer/moodex-shim.js")
-                filesMatching("src/renderer/index.html") {
-                    filter { line: String ->
-                        val key = swaps.keys.firstOrNull { line.trim() == it }
-                        if (key != null) line.replace(key, swaps.getValue(key)) else line
-                    }
-                }
-            }
-            from(androidWeb) { into("web/src/renderer/android") }
-            from(sidecar.dir("server")) { into("node/server"); include("*.js") }
-            from(sidecar.dir("shared")) { into("node/shared"); include("*.js") }
-            from(nodeEntry) { into("node"); include("*.js") }
-            from(ytDlp) { into("tools") }
-        }
-        // The swap above is a plain text replace: fail loudly if the desktop
-        // index.html ever stops matching, instead of shipping a broken page.
-        val html = outputDir.get().file("web/src/renderer/index.html").asFile.readText()
-        listOf("android/android-shim.js", "android/mobile.css", "android/mobile.js").forEach {
-            if (!html.contains(it)) throw GradleException("index.html no longer matches the Android swap ($it)")
-        }
-        outputDir.get().file("tools/yt-dlp.version").asFile.writeText(ytDlpVersion.get())
-    }
-}
-
-val fetchNodeMobile = tasks.register<FetchVerified>("fetchNodeMobile") {
-    url.set(nodeMobileUrl)
-    sha256.set(nodeMobileSha)
-    output.set(depsDir.resolve("nodejs-mobile-v18.20.4-android.zip"))
-}
-
-val fetchYtDlp = tasks.register<FetchVerified>("fetchYtDlp") {
-    url.set(ytDlpUrl)
-    sha256.set(ytDlpSha)
-    output.set(depsDir.resolve("yt-dlp-$ytDlpRelease/yt-dlp"))
-}
-
-val stageNativeLibs = tasks.register<StageNativeLibs>("stageNativeLibs") {
-    nodeZip.set(fetchNodeMobile.flatMap { it.output })
-    toolAars.from(nativeTools)
-    abis.set(supportedAbis)
-    outputDir.set(layout.buildDirectory.dir("generated/melodix/jniLibs"))
-}
-
-val stageAppAssets = tasks.register<StageAppAssets>("stageAppAssets") {
-    webroot.set(repoRoot.resolve("webroot"))
-    androidWeb.set(rootProject.file("web"))
-    sidecar.set(repoRoot.resolve("sidecar"))
-    nodeEntry.set(rootProject.file("node"))
-    ytDlp.set(fetchYtDlp.flatMap { it.output })
-    ytDlpVersion.set(ytDlpRelease)
-    outputDir.set(layout.buildDirectory.dir("generated/melodix/assets"))
-}
-
-androidComponents {
-    onVariants { variant ->
-        variant.sources.assets?.addGeneratedSourceDirectory(stageAppAssets, StageAppAssets::outputDir)
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(stageNativeLibs, StageNativeLibs::outputDir)
-    }
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Queue -->
+    <string name="queue_title">Queue</string>
+    <string name="queue_empty_title">Nothing in the queue</string>
+    <string name="queue_empty_body">Play a song and the songs up next show here. Drag to reorder, swipe left to remove.</string>
+    <plurals name="queue_up_next_count">
+        <item quantity="one">%d song up next</item>
+        <item quantity="other">%d songs up next</item>
+    </plurals>
+    <string name="queue_clear">Clear</string>
+    <string name="queue_close">Close</string>
+    <string name="queue_now_playing">Now playing</string>
+    <string name="queue_next_up">Next up</string>
+    <string name="queue_playing_next">Playing next</string>
+    <string name="queue_autoplay_more">Autoplay: more like this</string>
+    <string name="queue_add">Add songs</string>
+    <string name="queue_shuffle">Shuffle</string>
+    <string name="queue_repeat">Repeat</string>
+    <string name="queue_repeat_one">Repeat this song</string>
+    <string name="queue_autoplay">Autoplay similar songs</string>
+    <string name="queue_nothing_next_title">Nothing up next</string>
+    <string name="queue_nothing_next_body">Similar songs follow on their own when this one ends.</string>
+    <string name="queue_ends_at">Queue ends at %1$s · %2$s left</string>
+    <string name="queue_minutes">%d min</string>
+    <string name="queue_hours_minutes">%1$d hr %2$d min</string>
+    <string name="queue_drag">Drag to reorder</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_move_up">Move up</string>
+    <string name="queue_move_down">Move down</string>
+
+    <!-- Now Playing -->
+    <string name="now_playing_close">Close player</string>
+    <string name="now_playing_show_lyrics">Show lyrics</string>
+    <string name="now_playing_hide_lyrics">Hide lyrics</string>
+    <string name="now_playing_previous">Previous</string>
+    <string name="now_playing_play">Play</string>
+    <string name="now_playing_pause">Pause</string>
+    <string name="now_playing_next">Next</string>
+    <string name="now_playing_volume">Volume %d%%</string>
+    <string name="now_playing_queue">Queue</string>
+    <string name="now_playing_seek">Seek</string>
+    <string name="now_playing_show_remaining">Show time left</string>
+    <string name="now_playing_show_length">Show song length</string>
+    <string name="lyrics_none">No lyrics for this song</string>
+    <string name="lyrics_instrumental">Instrumental</string>
+    <string name="lyrics_failed">Lyrics need an internet connection</string>
+    <string name="lyrics_retry">Try again</string>
+    <string name="lyrics_not_synced">These lyrics are not synced</string>
+    <string name="lyrics_credit">Lyrics from LRCLIB</string>
+    <string name="now_playing_like">Like</string>
+    <string name="now_playing_unlike">Remove from Liked songs</string>
+    <string name="now_playing_more">More</string>
+    <string name="now_playing_failed">Could not play this song. Check your internet and press play.</string>
+</resources>

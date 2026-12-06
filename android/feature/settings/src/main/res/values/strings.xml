@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_title">Settings</string>
+    <string name="settings_app_name">Melodix</string>
+    <string name="settings_version">Version %1$s</string>
+
+    <!-- Look and feel -->
+    <string name="settings_group_look">Look and feel</string>
+    <string name="settings_accent_cover">Colour from the cover</string>
+    <string name="settings_accent_cover_subtitle">The app takes the colour of the song playing</string>
+    <string name="settings_accent">Accent colour</string>
+    <string name="settings_accent_subtitle_cover">Used when the cover has no colour</string>
+    <string name="settings_accent_subtitle">Buttons, tabs and sliders</string>
+    <string name="settings_accent_blue">Blue</string>
+    <string name="settings_accent_purple">Purple</string>
+    <string name="settings_accent_pink">Pink</string>
+    <string name="settings_accent_red">Red</string>
+    <string name="settings_accent_orange">Orange</string>
+    <string name="settings_accent_green">Green</string>
+    <string name="settings_accent_teal">Teal</string>
+    <string name="settings_motion">Reduce motion</string>
+    <string name="settings_motion_subtitle">No sliding, bouncing or pulsing</string>
+
+    <!-- Now Playing -->
+    <string name="settings_group_player">Now Playing</string>
+    <string name="settings_lyrics">Lyrics</string>
+    <string name="settings_lyrics_subtitle">Synced lyrics under the controls. Off: a big cover instead</string>
+    <string name="settings_pulse">Cover bass pulse</string>
+    <string name="settings_pulse_subtitle">The round cover beats with the bass</string>
+    <string name="settings_pulse_strength">Strength</string>
+    <string name="settings_percent">%1$d%%</string>
+
+    <!-- Listening -->
+    <string name="settings_group_listening">Listening</string>
+    <string name="settings_audio">Audio quality</string>
+    <string name="settings_audio_high">Best</string>
+    <string name="settings_audio_normal">Normal</string>
+    <string name="settings_audio_saver">Low</string>
+    <string name="settings_data_saver">Data saver</string>
+    <string name="settings_data_saver_subtitle">On mobile data, stream the smallest audio</string>
+    <string name="settings_crossfade">Crossfade</string>
+    <string name="settings_crossfade_subtitle">Songs overlap at the change; each still plays to its end</string>
+    <string name="settings_crossfade_off">Off</string>
+    <string name="settings_seconds">%1$d s</string>
+
+    <!-- Storage and data -->
+    <string name="settings_group_storage">Storage and data</string>
+    <string name="settings_cache">Clear cache</string>
+    <string name="settings_cache_subtitle">Covers, saved links and lyrics. Your music stays</string>
+    <string name="settings_cache_cleared">Cleared</string>
+    <string name="settings_cache_confirm_title">Clear the cache?</string>
+    <string name="settings_cache_confirm_text">Covers and lyrics load again from the internet when needed. Liked songs, playlists, downloads and stats are not touched.</string>
+    <string name="settings_cache_confirm">Clear</string>
+    <string name="settings_cancel">Cancel</string>
+    <string name="settings_import">Import &amp; export</string>
+    <string name="settings_import_subtitle">Spotify and YouTube Music playlists, Melodix files</string>
+
+    <!-- About -->
+    <string name="settings_group_about">About</string>
+    <string name="settings_updates">Updates</string>
+    <string name="settings_updates_subtitle">Check GitHub for a new version</string>
+    <string name="settings_update_available">%1$s ready</string>
+
+    <!-- Updates page -->
+    <string name="updates_title">Updates</string>
+    <string name="updates_current">You have Melodix %1$s</string>
+    <string name="updates_check">Check for updates</string>
+    <string name="updates_check_again">Check again</string>
+    <string name="updates_checking">Looking on GitHub…</string>
+    <string name="updates_up_to_date">You have the newest version</string>
+    <string name="updates_available">Melodix %1$s is here</string>
+    <string name="updates_whats_new">What\'s new</string>
+    <string name="updates_download">Download and install · %1$s</string>
+    <string name="updates_download_plain">Download and install</string>
+    <string name="updates_downloading">Downloading… %1$d%%</string>
+    <string name="updates_downloading_plain">Downloading…</string>
+    <string name="updates_cancel">Cancel</string>
+    <string name="updates_install">Install</string>
+    <string name="updates_ready">Downloaded and checked. Android will ask you to confirm; your music and settings stay.</string>
+    <string name="updates_allow">Allow Melodix to install updates</string>
+    <string name="updates_allow_text">Android needs your OK once before Melodix can install its own updates.</string>
+    <string name="updates_failed_offline">Could not reach GitHub. Check your internet connection.</string>
+    <string name="updates_failed_download">The download stopped. Try again.</string>
+    <string name="updates_failed_not_ours">That file is not a Melodix update signed by its author, so it was not installed.</string>
+    <string name="updates_failed_install">The update was not installed.</string>
+    <string name="updates_try_again">Try again</string>
+    <string name="updates_auto">Check automatically</string>
+    <string name="updates_auto_subtitle">Once a day, only GitHub is asked</string>
+
+    <!-- Import page -->
+    <string name="import_title">Import &amp; export</string>
+    <string name="import_group_playlists">Playlists from other apps</string>
+    <string name="import_group_file">Melodix file</string>
+    <string name="import_link_title">Add a playlist from a link</string>
+    <string name="import_link_text">Paste a Spotify, YouTube Music or YouTube playlist link. Spotify songs are found on YouTube Music: only the original songs, never covers or remixes.</string>
+    <string name="import_link_hint">Playlist link</string>
+    <string name="import_link_paste">Paste</string>
+    <string name="import_link_add">Add playlist</string>
+    <string name="import_link_opening">Opening the playlist…</string>
+    <string name="import_link_finding">Finding songs: %1$d of %2$d</string>
+    <plurals name="import_link_added">
+        <item quantity="one">%d song added to your playlists.</item>
+        <item quantity="other">%d songs added to your playlists.</item>
+    </plurals>
+    <plurals name="import_link_not_found">
+        <item quantity="one">%d song has no original on YouTube Music, so it was left out.</item>
+        <item quantity="other">%d songs have no original on YouTube Music, so they were left out.</item>
+    </plurals>
+    <plurals name="import_link_unreached">
+        <item quantity="one">%d song could not be looked up because the connection dropped, so it was left out.</item>
+        <item quantity="other">%d songs could not be looked up because the connection dropped, so they were left out.</item>
+    </plurals>
+    <string name="import_link_cut">Spotify only shows the first 100 songs of a playlist to other apps, so a longer playlist comes in part.</string>
+    <string name="import_link_another">Add another playlist</string>
+    <string name="import_link_try_again">Try again</string>
+    <string name="import_link_not_a_link">That is not a Spotify, YouTube Music or YouTube playlist link.</string>
+    <string name="import_link_not_found_playlist">Could not open that playlist. It may be private or removed.</string>
+    <string name="import_link_no_songs">That playlist has no songs that can play here.</string>
+    <string name="import_link_offline">Could not reach the playlist. Check the connection and try again.</string>
+    <string name="export_title">Export your music</string>
+    <string name="export_text">Liked songs, playlists, history and Wrapped stats in one file. Keep it as a backup, or import it on another phone.</string>
+    <string name="export_button">Export</string>
+    <string name="export_saving">Saving…</string>
+    <string name="export_saved">Saved. Import this file here on any phone to bring it all back.</string>
+    <string name="export_failed">Could not save the file.</string>
+    <string name="import_how_title">Import from a file</string>
+    <string name="import_how_text">Updating from the old Melodix on this phone brings everything over by itself. To bring music from Melodix on your computer, open Settings there, tap Export for Android, then choose that file here.</string>
+    <string name="import_choose">Choose the file</string>
+    <string name="import_choose_other">Choose another file</string>
+    <string name="import_reading">Reading the file…</string>
+    <string name="import_found">In this file</string>
+    <string name="import_liked">Liked songs</string>
+    <string name="import_playlists">Playlists</string>
+    <string name="import_history">History</string>
+    <string name="import_stats">Songs in Wrapped</string>
+    <plurals name="import_skipped">
+        <item quantity="one">%1$d song can\'t come along: it is one of your phone\'s own files, or has no original on YouTube Music.</item>
+        <item quantity="other">%1$d songs can\'t come along: they are your phone\'s own files, or have no original on YouTube Music.</item>
+    </plurals>
+    <plurals name="import_pending">
+        <item quantity="one">%d song from a chart or mix will be found on YouTube Music first (originals only).</item>
+        <item quantity="other">%d songs from charts and mixes will be found on YouTube Music first (originals only).</item>
+    </plurals>
+    <string name="import_repeat">This file was imported before. Liked songs and playlists will be topped up; history and stats are not added twice.</string>
+    <string name="import_start">Import</string>
+    <string name="import_working">Importing…</string>
+    <string name="import_done">Done</string>
+    <string name="import_done_text">Added %1$d liked songs, %2$d songs to playlists (%3$d new playlists), %4$d history entries and %5$d songs to Wrapped.</string>
+    <string name="import_bad_file">This is not a Melodix export file.</string>
+    <string name="import_empty">This file has nothing to import.</string>
+    <string name="import_read_failed">Could not read the file.</string>
+</resources>

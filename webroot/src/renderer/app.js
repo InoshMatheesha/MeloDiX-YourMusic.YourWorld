@@ -23383,6 +23383,67 @@ document.addEventListener('DOMContentLoaded', async () => {
     await exportPlaylistsAsJson(state.playlists, 'moodex-playlists.json');
   }
 
+  // ---- Export for Android ------------------------------------------------
+  // One JSON file with liked songs, playlists, history and play stats, which the
+  // Melodix Android app reads in Settings > Import from Melodix.
+  // Songs from the phone's own files are marked "local" (the new app skips them);
+  // their file paths are not written.
+  function trackForAndroid(t) {
+    if (!t || !t.title) return null;
+    const isLocal = t.platform === 'local' || t.source === 'local' ||
+      (typeof t.id === 'string' && t.id.startsWith('local_')) ||
+      (typeof t.url === 'string' && t.url.startsWith('file:'));
+    const out = {
+      id: isLocal ? '' : String(t.id || ''),
+      title: t.title,
+      artist: t.artist || '',
+      album: t.album || '',
+      duration: Number(t.duration) || (t.durationMs ? Math.round(t.durationMs / 1000) : 0),
+      thumbnail: isLocal ? '' : String(t.thumbnail || t.cover || ''),
+      platform: isLocal ? 'local' : String(t.platform || t.source || ''),
+      url: isLocal ? '' : String(t.url || '')
+    };
+    if (t.addedAt) out.addedAt = Number(t.addedAt) || t.addedAt;
+    if (t.playedAt) out.playedAt = Number(t.playedAt) || t.playedAt;
+    return out;
+  }
+
+  async function exportForAndroid() {
+    const stats = Object.values((typeof loadPlayStats === 'function') ? loadPlayStats() : {}).map(s => ({
+      title: s.title || '',
+      artist: s.artist || '',
+      thumbnail: s.thumbnail || '',
+      platform: s.platform || '',
+      plays: s.count || 0,
+      seconds: s.seconds || 0,
+      firstPlayed: s.firstPlayed || 0,
+      lastPlayed: s.lastPlayed || 0
+    }));
+    const payload = {
+      format: 'melodix-export',
+      version: 1,
+      exportedAt: Date.now(),
+      liked: (state.favorites || []).map(trackForAndroid).filter(Boolean),
+      playlists: (state.playlists || []).map(pl => ({
+        name: pl.name || 'Playlist',
+        tracks: (Array.isArray(pl.tracks) ? pl.tracks : []).map(trackForAndroid).filter(Boolean)
+      })),
+      history: (state.history || []).map(trackForAndroid).filter(t => t && t.playedAt),
+      stats
+    };
+    const day = new Date().toISOString().slice(0, 10);
+    if (!(window.electronAPI && window.electronAPI.savePlaylistsJson)) return;
+    const res = await window.electronAPI.savePlaylistsJson({
+      content: JSON.stringify(payload),
+      defaultName: `melodix-for-android-${day}.json`
+    });
+    if (res && res.success && typeof showToast === 'function') {
+      showToast(`Saved ${payload.liked.length} liked songs, ${payload.playlists.length} playlists and your stats`, 'success');
+    } else if (res && !res.success && !res.canceled && typeof showToast === 'function') {
+      showToast('Could not save the file', 'error');
+    }
+  }
+
   const btnExportPl = document.getElementById('btn-export-playlist');
   if (btnExportPl) {
     btnExportPl.addEventListener('click', () => {
@@ -23390,6 +23451,11 @@ document.addEventListener('DOMContentLoaded', async () => {
         exportSinglePlaylist(state.currentPlaylistId);
       }
     });
+  }
+
+  const btnExportAndroid = document.getElementById('btn-export-android');
+  if (btnExportAndroid) {
+    btnExportAndroid.addEventListener('click', () => { exportForAndroid(); });
   }
 
   const btnExportAllPl = document.getElementById('btn-export-all-playlists');

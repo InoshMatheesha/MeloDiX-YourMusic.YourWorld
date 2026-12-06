@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Section names, same as the old Melodix Home. -->
+    <string name="home_for_you">For you</string>
+    <string name="home_for_you_subtitle">Based on your taste</string>
+    <string name="home_daily_mix">Daily Mix %1$d</string>
+    <string name="home_quick">Home</string>
+    <string name="home_liked_songs">Liked songs</string>
+    <string name="home_because">Because you listened to</string>
+    <string name="home_top_artists">Your top artists</string>
+    <string name="home_similar_artists">Artists you might like</string>
+    <string name="home_on_repeat">On repeat</string>
+    <string name="home_new_releases">New releases</string>
+    <string name="home_trending">Trending in Sri Lanka</string>
+
+    <string name="home_top_india">Top songs in India</string>
+    <string name="home_tamil">Tamil hits</string>
+    <string name="home_fresh_sinhala">Fresh Sinhala drops</string>
+    <string name="home_global">Global top songs</string>
+    <string name="home_bollywood">Bollywood romance</string>
+    <string name="home_chill">Chill &amp; lo-fi</string>
+    <string name="home_ghazal">Ghazal &amp; Sufi essentials</string>
+    <string name="home_album_by">Album by %1$s</string>
+    <string name="home_album">Album</string>
+
+    <string name="home_refresh">Refresh</string>
+    <string name="home_top_picks">Top picks for you</string>
+    <string name="home_previous">Previous</string>
+    <string name="home_next">Next</string>
+    <!-- Shown next to For you until there is enough listening for Daily Mixes. -->
+    <string name="home_mixes_soon">Daily Mixes</string>
+    <string name="home_mixes_soon_subtitle">Made as you listen</string>
+</resources>

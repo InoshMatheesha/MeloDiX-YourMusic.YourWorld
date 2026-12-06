@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="core_ui_back">Back</string>
+    <string name="core_ui_good_morning">Good morning</string>
+    <string name="core_ui_good_afternoon">Good afternoon</string>
+    <string name="core_ui_good_evening">Good evening</string>
+    <string name="core_ui_play">Play</string>
+    <string name="core_ui_pause">Pause</string>
+    <string name="core_ui_next">Next</string>
+    <string name="core_ui_previous">Previous</string>
+    <string name="core_ui_like">Like</string>
+    <string name="core_ui_unlike">Remove from liked songs</string>
+</resources>

@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Page titles -->
+    <string name="library_liked">Liked songs</string>
+    <string name="library_playlists">Playlists</string>
+    <string name="library_local">Local files</string>
+    <string name="library_downloads">Downloads</string>
+    <string name="library_albums">Albums</string>
+    <string name="library_history">History</string>
+    <string name="library_artists">Your artists</string>
+
+    <!-- Empty pages -->
+    <string name="library_liked_empty_title">No liked songs yet</string>
+    <string name="library_liked_empty">Tap the heart on any song and it lands here.</string>
+    <string name="library_playlists_empty_title">No playlists yet</string>
+    <string name="library_playlists_empty">Make one here, or add a song to a new playlist from its menu.</string>
+    <string name="library_local_empty_title">No music on this phone</string>
+    <string name="library_local_empty">Songs saved on the phone show up here.</string>
+    <string name="library_local_permission_title">See the music on this phone</string>
+    <string name="library_local_permission">Melodix needs access to your audio files to list and play them. Nothing leaves the phone.</string>
+    <string name="library_local_allow">Allow access</string>
+    <string name="library_local_settings">Open settings</string>
+    <string name="library_downloads_empty_title">No downloads yet</string>
+    <string name="library_downloads_empty">Download songs from their menu to play them without internet.</string>
+    <string name="library_albums_empty_title">No albums yet</string>
+    <string name="library_albums_empty">Albums you play gather here.</string>
+    <string name="library_history_empty_title">Nothing played yet</string>
+    <string name="library_history_empty">Songs you listen to show up here, day by day.</string>
+    <string name="library_artists_empty_title">No artists yet</string>
+    <string name="library_artists_empty">Like and play songs, and their artists gather here.</string>
+    <string name="library_playlist_empty">This playlist is empty. Add songs from their menu.</string>
+
+    <!-- Page actions -->
+    <string name="library_play">Play</string>
+    <string name="library_shuffle">Shuffle</string>
+    <string name="library_more">More</string>
+    <string name="library_refresh">Refresh</string>
+    <string name="library_clear">Clear</string>
+    <string name="library_new_playlist">New playlist</string>
+    <string name="library_rename">Rename</string>
+    <string name="library_delete">Delete</string>
+    <string name="library_remove">Remove</string>
+    <string name="library_reorder">Drag to reorder</string>
+    <string name="library_playlist_badge">Playlist</string>
+    <string name="library_today">Today</string>
+    <string name="library_yesterday">Yesterday</string>
+
+    <!-- Dialogs -->
+    <string name="library_name_hint">Playlist name</string>
+    <string name="library_create">Create</string>
+    <string name="library_save">Save</string>
+    <string name="library_cancel">Cancel</string>
+    <string name="library_delete_playlist_title">Delete this playlist?</string>
+    <string name="library_delete_playlist_body">\"%1$s\" and its song list will be gone. The songs stay in your library.</string>
+    <string name="library_clear_history_title">Clear your history?</string>
+    <string name="library_clear_history_body">Every listen is forgotten. Home\'s personal rows and Wrapped start again from nothing.</string>
+
+    <!-- Downloads -->
+    <string name="library_download_waiting">Waiting for a connection…</string>
+    <string name="library_download_failed">Failed · tap to try again</string>
+    <string name="library_download_progress">Downloading · %1$d%%</string>
+
+    <!-- The song menu -->
+    <string name="menu_play_next">Play next</string>
+    <string name="menu_add_to_queue">Add to queue</string>
+    <string name="menu_like">Like</string>
+    <string name="menu_unlike">Remove from Liked songs</string>
+    <string name="menu_add_to_playlist">Add to playlist</string>
+    <string name="menu_remove_from_playlist">Remove from this playlist</string>
+    <string name="menu_download">Download</string>
+    <string name="menu_downloading">Downloading…</string>
+    <string name="menu_remove_download">Remove download</string>
+    <string name="menu_share">Share</string>
+    <string name="menu_back">Back</string>
+    <string name="menu_close">Close menu</string>
+    <string name="menu_queued_next">Plays next</string>
+    <string name="menu_queued">Added to the queue</string>
+    <string name="menu_added_to">Added to %1$s</string>
+    <string name="menu_already_in">Already in %1$s</string>
+    <string name="menu_download_started">Downloading</string>
+
+    <plurals name="library_songs">
+        <item quantity="one">%d song</item>
+        <item quantity="other">%d songs</item>
+    </plurals>
+    <plurals name="library_artist_stats_liked">
+        <item quantity="one">%d liked</item>
+        <item quantity="other">%d liked</item>
+    </plurals>
+    <plurals name="library_artist_stats_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+</resources>

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="melodix_bg">#FF0B0B0F</color>
-    <!-- The logo tile's blue (the middle of its gradient): the launch screen. -->
+    <!-- Same as the Compose background, so there is no flash between splash and app. -->
+    <color name="melodix_bg">#FF121214</color>
+    <!-- The logo tile's blue, behind the splash icon. -->
     <color name="melodix_logo">#FF2161B8</color>
 </resources>

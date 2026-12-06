@@ -172,7 +172,13 @@
       storeSeq += 1;
       return invoke('storage_save_text', { json: text, seq: storeSeq }).catch(resolveTo(false));
     },
-    savePlaylistsJson: resolveTo({ ok: true }),
+    // Saves a JSON file (playlists, or the export for the Android app) where the user picks.
+    savePlaylistsJson: function (opts) {
+      opts = opts || {};
+      return invoke('save_file', { defaultName: String(opts.defaultName || 'melodix.json'), contents: String(opts.content || '') })
+        .then(function (ok) { return ok ? { success: true } : { success: false, canceled: true }; })
+        .catch(resolveTo({ success: false }));
+    },
     showPlaylistContextMenu: resolveTo(null),
 
     // --- updater: checks GitHub releases, downloads the installer, relaunches ---

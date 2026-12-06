@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="wrapped_title">Wrapped</string>
+    <string name="wrapped_today">Today</string>
+    <string name="wrapped_month">Month</string>
+    <string name="wrapped_year">Year</string>
+    <string name="wrapped_all_time">All time</string>
+    <string name="wrapped_empty_title">Nothing here yet</string>
+    <string name="wrapped_empty_body">Play some music. Your top songs, artists and listening time will build up here as you listen.</string>
+    <string name="wrapped_empty_today">Nothing played today yet. Put something on and watch it count.</string>
+
+    <string name="wrapped_period_today">Today · %1$s</string>
+    <string name="wrapped_period_since">Since %1$s</string>
+    <string name="wrapped_top_song">Your top song</string>
+    <string name="wrapped_top_tracks">Top tracks</string>
+    <string name="wrapped_top_artists">Top artists</string>
+
+    <string name="wrapped_stat_plays">Tracks played</string>
+    <string name="wrapped_stat_time">Time listened</string>
+    <string name="wrapped_stat_tracks">Unique tracks</string>
+    <string name="wrapped_stat_artists">Unique artists</string>
+    <plurals name="wrapped_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+
+    <string name="wrapped_reset">Reset stats</string>
+    <string name="wrapped_reset_title">Reset your stats?</string>
+    <string name="wrapped_reset_body">Every play and minute counted for Wrapped is cleared. Your history and library stay. This cannot be undone.</string>
+    <string name="wrapped_reset_confirm">Reset</string>
+    <string name="wrapped_cancel">Cancel</string>
+</resources>
