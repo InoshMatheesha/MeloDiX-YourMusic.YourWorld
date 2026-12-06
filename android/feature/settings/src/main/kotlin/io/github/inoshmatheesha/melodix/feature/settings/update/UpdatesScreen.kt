@@ -1,5 +1,13 @@
 package io.github.inoshmatheesha.melodix.feature.settings.update
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -15,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
@@ -23,11 +32,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -56,7 +69,19 @@ internal fun UpdatesPage(onBack: () -> Unit, viewModel: UpdatesViewModel = hiltV
     val autoCheck by viewModel.autoCheck.collectAsStateWithLifecycle()
     // The install permission is given on a system page: look again when the user comes back.
     var canInstall by remember { mutableStateOf(viewModel.canInstall()) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { canInstall = viewModel.canInstall() }
+    // Notifications are switched on in the system too: look again when the user comes back.
+    val context = LocalContext.current
+    var notify by remember { mutableStateOf(notificationsOn(context)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        canInstall = viewModel.canInstall()
+        notify = notificationsOn(context)
+    }
+    // The first time, Android asks; after a "no", only the system page can turn them on.
+    var refused by rememberSaveable { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        notify = notificationsOn(context)
+        if (!granted) refused = true
+    }
 
     UpdatesScreen(
         currentVersion = viewModel.currentVersion,
@@ -71,7 +96,24 @@ internal fun UpdatesPage(onBack: () -> Unit, viewModel: UpdatesViewModel = hiltV
         onAllow = viewModel::allowInstalls,
         onInstall = { viewModel.install(it.file) },
         onAutoCheck = viewModel::setAutoCheck,
+        notify = notify,
+        onNotify = {
+            val mayAsk = Build.VERSION.SDK_INT >= 33 && !refused &&
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            if (mayAsk) ask.launch(Manifest.permission.POST_NOTIFICATIONS) else openNotificationSettings(context)
+        },
     )
+}
+
+/** True when Melodix may post notifications (the update notification among them). */
+private fun notificationsOn(context: Context): Boolean = NotificationManagerCompat.from(context).areNotificationsEnabled()
+
+/** The system page where Melodix's notifications are switched on or off. */
+private fun openNotificationSettings(context: Context) {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
 }
 
 @Composable
@@ -88,6 +130,8 @@ internal fun UpdatesScreen(
     onAllow: () -> Unit,
     onInstall: (UpdateState.Ready) -> Unit,
     onAutoCheck: (Boolean) -> Unit,
+    notify: Boolean = false,
+    onNotify: () -> Unit = {},
 ) {
     val motion = MelodixTheme.motion
     LazyColumn(
@@ -133,6 +177,17 @@ internal fun UpdatesScreen(
                     onCheckedChange = onAutoCheck,
                     tag = "updates_auto",
                 )
+                // Only means something while Melodix looks by itself.
+                if (autoCheck) {
+                    SwitchRow(
+                        title = stringResource(R.string.updates_notify),
+                        subtitle = stringResource(R.string.updates_notify_subtitle),
+                        icon = Icons.Rounded.Notifications,
+                        checked = notify,
+                        onCheckedChange = { onNotify() },
+                        tag = "updates_notify",
+                    )
+                }
             }
         }
     }

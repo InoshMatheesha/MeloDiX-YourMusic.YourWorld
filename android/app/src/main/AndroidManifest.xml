@@ -8,6 +8,10 @@
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
 
+    <!-- "A new Melodix is ready": the daily update check's notification. Asked for only
+         on Settings > Updates. (The player's own notification does not need it.) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".MelodixApp"
         android:allowBackup="true"

@@ -67,6 +67,16 @@ class SettingsRepository internal constructor(
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         set(value) = prefs.edit { putLong(KEY_LAST_UPDATE_CHECK, value) }
 
+    /** The newest version the in-app update island has shown (it shows each version once). */
+    var updateShownVersion: String
+        get() = prefs.getString(KEY_UPDATE_SHOWN, "").orEmpty()
+        set(value) = prefs.edit { putString(KEY_UPDATE_SHOWN, value) }
+
+    /** The newest version an update notification was posted for (once per version). */
+    var updateNotifiedVersion: String
+        get() = prefs.getString(KEY_UPDATE_NOTIFIED, "").orEmpty()
+        set(value) = prefs.edit { putString(KEY_UPDATE_NOTIFIED, value) }
+
     /** Remembers an imported file, so its plays are never counted twice. False if it was already imported. */
     fun markImported(fileKey: String): Boolean {
         val done = prefs.getStringSet(KEY_IMPORTS, emptySet()).orEmpty()
@@ -81,6 +91,8 @@ class SettingsRepository internal constructor(
         const val FILE = "melodix_settings"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check"
         private const val KEY_IMPORTS = "imported_files"
+        private const val KEY_UPDATE_SHOWN = "update_shown_version"
+        private const val KEY_UPDATE_NOTIFIED = "update_notified_version"
 
         fun read(prefs: SharedPreferences): AppSettings {
             val d = AppSettings()

@@ -91,6 +91,8 @@ import io.github.inoshmatheesha.melodix.feature.wrapped.navigation.wrappedScreen
 import io.github.inoshmatheesha.melodix.navigation.MelodixPage
 import io.github.inoshmatheesha.melodix.navigation.chosenTabs
 import io.github.inoshmatheesha.melodix.navigation.morePages
+import io.github.inoshmatheesha.melodix.core.data.update.AppRelease
+import io.github.inoshmatheesha.melodix.update.UpdateIsland
 
 /** How far up the mini player must be swiped to open Now Playing. */
 private const val SwipeOpenPx = 60f
@@ -108,10 +110,22 @@ private val IslandTopGap = 4.dp
  * - the floating glass tab bar at the bottom: Home, your chosen tabs, More.
  * - the mini player, just above the bar, once a song is loaded. Tapping it (or swiping
  *   it up) opens Now Playing, which covers everything.
+ * - the update island at the very top, for a few seconds, when a new version is found.
+ *
+ * @param updateToShow a new version for the update island (null: none).
+ * @param onUpdateShown the island has started showing it.
+ * @param openUpdates goes up by one each time the Updates page should open (from the notification).
  */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun MelodixAppShell(versionName: String, player: PlayerConnection, liked: LikedSongs) {
+fun MelodixAppShell(
+    versionName: String,
+    player: PlayerConnection,
+    liked: LikedSongs,
+    updateToShow: AppRelease? = null,
+    onUpdateShown: (AppRelease) -> Unit = {},
+    openUpdates: Int = 0,
+) {
     val navController = rememberNavController()
     val playerState by player.state.collectAsStateWithLifecycle()
     val showMiniPlayer = playerState.track != null
@@ -152,6 +166,15 @@ fun MelodixAppShell(versionName: String, player: PlayerConnection, liked: LikedS
     SideEffect { if (!moreOpen) lastSelected = selected }
 
     BackHandler(enabled = moreOpen) { moreOpen = false }
+
+    // Settings > Updates, over whatever is open (Back returns to Settings).
+    val showUpdates = {
+        moreOpen = false
+        nowPlayingOpen = false
+        navController.navigateToPage(MelodixPage.Settings.route)
+        navController.navigate(UpdatesRoute) { launchSingleTop = true }
+    }
+    LaunchedEffect(openUpdates) { if (openUpdates > 0) showUpdates() }
 
     // Scrolling a page down tucks the pill away and shrinks the bar; scrolling up brings them back.
     val density = LocalDensity.current
@@ -350,6 +373,16 @@ fun MelodixAppShell(versionName: String, player: PlayerConnection, liked: LikedS
 
             // The song menu, above Now Playing too.
             TrackMenuSheet(request = menuRequest, onDismiss = { menuRequest = null })
+
+            // A new version: the island drops out of the top (where the camera is), above everything.
+            UpdateIsland(
+                release = updateToShow,
+                cameraTop = max(statusBarTop / 2 - 15.dp, 6.dp),
+                top = statusBarTop + 6.dp,
+                onShown = onUpdateShown,
+                onOpen = showUpdates,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
         }
     }
 }

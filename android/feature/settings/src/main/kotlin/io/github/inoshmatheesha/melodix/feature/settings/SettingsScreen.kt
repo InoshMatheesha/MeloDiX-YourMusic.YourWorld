@@ -77,7 +77,12 @@ internal fun SettingsRoute(
         cacheBytes = cacheBytes,
         cacheCleared = cleared,
         onClearCache = viewModel::clearCache,
-        newVersion = (update as? UpdateState.Available)?.release?.version,
+        newVersion = when (val u = update) {
+            is UpdateState.Available -> u.release.version
+            is UpdateState.Downloading -> u.release.version
+            is UpdateState.Ready -> u.release.version
+            else -> null
+        },
         onOpenUpdates = onOpenUpdates,
         onOpenImport = onOpenImport,
     )

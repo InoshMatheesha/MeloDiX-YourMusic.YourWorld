@@ -1,5 +1,6 @@
 package io.github.inoshmatheesha.melodix
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
@@ -20,6 +21,13 @@ import io.github.inoshmatheesha.melodix.core.data.update.AppUpdates
 import io.github.inoshmatheesha.melodix.feature.player.rememberCoverAccentHue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import io.github.inoshmatheesha.melodix.core.data.update.AppRelease
+import io.github.inoshmatheesha.melodix.core.data.update.Versions
+import io.github.inoshmatheesha.melodix.update.UpdateCheckWorker
+import io.github.inoshmatheesha.melodix.update.UpdateNotifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import io.github.inoshmatheesha.melodix.core.data.importer.OldAppData
@@ -46,6 +54,12 @@ class MainActivity : ComponentActivity() {
     // Lazy: only needed once, on the first start after updating from the old Melodix.
     @Inject lateinit var oldApp: dagger.Lazy<OldAppData>
 
+    /** A new version to show in the update island (null: none). */
+    private var updateToShow by mutableStateOf<AppRelease?>(null)
+
+    /** Goes up by one each time the Updates page should open (the update notification was tapped). */
+    private var openUpdates by mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         // Dark-only app: light icons on transparent system bars.
@@ -60,15 +74,43 @@ class MainActivity : ComponentActivity() {
                 reduceMotion = prefs.reduceMotion || rememberSystemReduceMotion(),
                 accentHue = accentHue(prefs),
             ) {
-                MelodixAppShell(versionName = BuildConfig.VERSION_NAME, player = player, liked = liked)
+                MelodixAppShell(
+                    versionName = BuildConfig.VERSION_NAME,
+                    player = player,
+                    liked = liked,
+                    updateToShow = updateToShow,
+                    onUpdateShown = { updates.get().announced(it) },
+                    openUpdates = openUpdates,
+                )
             }
         }
         // Connect to the player once the first frame is up (it shows the mini player if
         // music is already playing). Never before: the first frame comes first.
         window.decorView.postDelayed({ player.connect() }, CONNECT_DELAY_MS)
         // Look for a new version (at most once a day, if allowed) well after start-up.
-        if (savedInstanceState == null) window.decorView.postDelayed({ updates.get().checkIfDue() }, UPDATE_CHECK_DELAY_MS)
+        if (savedInstanceState == null) window.decorView.postDelayed(::lookForUpdates, UPDATE_CHECK_DELAY_MS)
+        if (savedInstanceState == null && intent?.action == UpdateNotifier.ACTION_OPEN_UPDATES) openUpdates++
         if (savedInstanceState == null) bringOverOldApp()
+    }
+
+    /** The update notification was tapped while Melodix was already open. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == UpdateNotifier.ACTION_OPEN_UPDATES) openUpdates++
+    }
+
+    /**
+     * Asks GitHub for a new version (at most once a day; the island shows one it finds),
+     * plans the daily check that notifies while Melodix is closed, and takes away a
+     * notification about a version that is installed now.
+     */
+    private fun lookForUpdates() {
+        val updates = updates.get()
+        updates.checkIfDue()
+        UpdateCheckWorker.schedule(this, on = settings.settings.value.checkUpdates)
+        if (!Versions.isNewer(settings.updateNotifiedVersion, updates.currentVersion)) UpdateNotifier.clear(this)
+        lifecycleScope.launch { updates.announcement.collect { updateToShow = it } }
     }
 
     /**

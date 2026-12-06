@@ -86,6 +86,8 @@
     <string name="updates_try_again">Try again</string>
     <string name="updates_auto">Check automatically</string>
     <string name="updates_auto_subtitle">Once a day, only GitHub is asked</string>
+    <string name="updates_notify">Tell me when one is ready</string>
+    <string name="updates_notify_subtitle">A notification, even when Melodix is closed</string>
 
     <!-- Import page -->
     <string name="import_title">Import &amp; export</string>

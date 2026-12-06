@@ -17,4 +17,13 @@
     <string name="more_close">Close</string>
     <!-- After updating from the old Melodix: what came over. -->
     <string name="old_app_brought_over">Welcome to the new Melodix. Your music came along: %1$d liked songs and %2$d playlists.</string>
+    <!-- A new version: the island at the top and the notification. -->
+    <string name="update_island_title">Melodix %1$s is here</string>
+    <string name="update_island_text">Tap to see what\'s new</string>
+    <string name="update_island_button">Update</string>
+    <string name="update_island_description">Melodix %1$s is here. Double tap to open Updates.</string>
+    <string name="update_notification_title">Melodix %1$s is here</string>
+    <string name="update_notification_text">Tap to see what\'s new and update.</string>
+    <string name="update_channel_name">App updates</string>
+    <string name="update_channel_description">When a new version of Melodix is ready</string>
 </resources>

@@ -76,14 +76,30 @@ class AppUpdates internal constructor(
         Versions.clean(info?.versionName ?: "0")
     }
 
+    private val _announcement = MutableStateFlow<AppRelease?>(null)
+
+    /**
+     * A new version the app has not told the user about yet, for the update island at
+     * the top of the screen. Set by the quiet check at app start, once per version.
+     */
+    val announcement: StateFlow<AppRelease?> = _announcement.asStateFlow()
+
     /**
      * At app start: looks for an update quietly, at most once a day, when the user
-     * allows it. Nothing is downloaded; Settings shows when one is there.
+     * allows it. Nothing is downloaded. A version not shown before is announced
+     * ([announcement]); Settings shows it too. Old downloads are cleared first.
      */
     fun checkIfDue() {
+        scope.launch { removeOldDownloads() }
         if (!settings.settings.value.checkUpdates) return
         if (now() - settings.lastUpdateCheck < DAY_MS) return
         check(quiet = true)
+    }
+
+    /** The island has shown [release]: it is not announced again. */
+    fun announced(release: AppRelease) {
+        settings.updateShownVersion = release.version
+        if (_announcement.value == release) _announcement.value = null
     }
 
     /** Looks for an update now. [quiet]: a failure goes back to Idle instead of showing an error. */
@@ -94,7 +110,15 @@ class AppUpdates internal constructor(
             _state.value = try {
                 val release = releases.newerThan(currentVersion)
                 settings.lastUpdateCheck = now()
-                if (release == null) UpdateState.UpToDate else UpdateState.Available(release)
+                when {
+                    release == null -> UpdateState.UpToDate
+                    else -> {
+                        if (quiet && release.version != settings.updateShownVersion) _announcement.value = release
+                        // Downloaded already (Android restarts the app when it is allowed to
+                        // install apps): no need to download it again.
+                        downloadedCopy(release)?.let { UpdateState.Ready(release, it) } ?: UpdateState.Available(release)
+                    }
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -102,6 +126,29 @@ class AppUpdates internal constructor(
                 if (quiet) UpdateState.Idle else UpdateState.Failed(UpdateState.Reason.Offline, null)
             }
         }
+    }
+
+    /**
+     * For the daily background check: a newer version that no notification has
+     * told about yet, or null (none, not allowed, or offline). Call [notified] once
+     * the notification is up.
+     */
+    suspend fun newVersionToNotify(): AppRelease? {
+        if (!settings.settings.value.checkUpdates) return null
+        val release = try {
+            releases.newerThan(currentVersion)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "Background update check failed", e)
+            null
+        } ?: return null
+        return release.takeIf { it.version != settings.updateNotifiedVersion }
+    }
+
+    /** A notification has told about [release]: it is not notified again. */
+    fun notified(release: AppRelease) {
+        settings.updateNotifiedVersion = release.version
     }
 
     /** Downloads [release]'s APK and checks it. */
@@ -133,10 +180,30 @@ class AppUpdates internal constructor(
         if (current is UpdateState.Downloading) _state.value = UpdateState.Available(current.release)
     }
 
-    /** Removes downloaded APKs (after an update, or to free space). */
-    fun deleteDownloads() {
-        dir().listFiles()?.forEach { it.delete() }
+    /** The APK of [release], if it was downloaded and checked before (and is whole). */
+    private suspend fun downloadedCopy(release: AppRelease): File? = withContext(Dispatchers.IO) {
+        val apk = File(dir(), safeName(release.apkName))
+        apk.takeIf {
+            it.isFile &&
+                (release.sizeBytes <= 0 || it.length() == release.sizeBytes) &&
+                archiveVersion(it) == release.version &&
+                isOurApp(it)
+        }
     }
+
+    /** Deletes downloads that are not newer than this app (it has been updated) or half done. */
+    private suspend fun removeOldDownloads() = withContext(Dispatchers.IO) {
+        // Never while a download (or a check that may reuse one) is running.
+        if (job?.isActive == true) return@withContext
+        dir().listFiles()?.forEach { file ->
+            val version = if (file.name.endsWith(".apk")) archiveVersion(file) else null
+            if (version == null || !Versions.isNewer(version, currentVersion)) file.delete()
+        }
+    }
+
+    /** The version inside a downloaded APK ("3.0.1"), or null if it cannot be read. */
+    private fun archiveVersion(apk: File): String? =
+        context.packageManager.getPackageArchiveInfo(apk.path, 0)?.versionName?.let(Versions::clean)
 
     private suspend fun fetch(release: AppRelease): File = withContext(Dispatchers.IO) {
         val dir = dir().apply { mkdirs() }
