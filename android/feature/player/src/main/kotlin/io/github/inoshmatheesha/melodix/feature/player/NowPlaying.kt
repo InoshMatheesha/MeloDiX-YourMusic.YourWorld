@@ -32,6 +32,11 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -310,11 +315,6 @@ internal fun NowPlayingScreen(
     }
     val lyricsComposed by remember { derivedStateOf { lyricsShown.value > 0.001f } }
 
-    // The bass pulse of the big round cover (still in the queue, where the cover is small).
-    val pulse = bassMeter?.takeIf { pulseStrength > 0f }?.let {
-        rememberBassPulse(it, playing = state.isPlaying, active = !queueOpen)
-    }
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -322,6 +322,14 @@ internal fun NowPlayingScreen(
             .coverGradient({ main }, { second })
             .then(dragToClose),
     ) {
+        // Sideways (landscape): the player on the left, the lyrics or the queue on the
+        // right, and the cover stays big and round (no hero move into a thumbnail).
+        val landscape = maxWidth > maxHeight
+        val hero: () -> Float = if (landscape) NoHero else t
+        // The bass pulse of the big round cover (still in the queue, where the cover is small).
+        val pulse = bassMeter?.takeIf { pulseStrength > 0f }?.let {
+            rememberBassPulse(it, playing = state.isPlaying, active = !queueOpen || landscape)
+        }
         val coverSize = (maxWidth * 0.40f).coerceIn(140.dp, 210.dp)
         // Without lyrics the cover takes most of the width (less on short screens).
         val bigCoverSize = (maxWidth * 0.80f).coerceAtMost(380.dp)
@@ -329,7 +337,9 @@ internal fun NowPlayingScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                // Sideways, keep clear of the camera cutout.
+                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal)),
             content = {
                 Row(
                     modifier = Modifier.layoutId(Part.Top).fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
@@ -365,7 +375,7 @@ internal fun NowPlayingScreen(
                     modifier = Modifier
                         .layoutId(Part.Cover)
                         .graphicsLayer {
-                            val p = t().coerceIn(0f, 1f)
+                            val p = hero().coerceIn(0f, 1f)
                             shape = RoundedCornerShape(lerp(size.minDimension / 2f, ThumbCorner.toPx(), p))
                             clip = true
                             // Pulses with the bass (only as the big round cover).
@@ -379,13 +389,13 @@ internal fun NowPlayingScreen(
                     modifier = Modifier
                         .layoutId(Part.Title)
                         .graphicsLayer {
-                            val scale = lerp(1f, TitleScaleInQueue, t())
+                            val scale = lerp(1f, TitleScaleInQueue, hero())
                             scaleX = scale
                             scaleY = scale
                             transformOrigin = TransformOrigin(0f, 0f)
                         },
                     // Centred under the cover, left-aligned beside the thumbnail.
-                    horizontalAlignment = MorphAlignment(t),
+                    horizontalAlignment = MorphAlignment(hero),
                 ) {
                     Text(
                         text = track?.title.orEmpty(),
@@ -521,6 +531,46 @@ internal fun NowPlayingScreen(
 
             val top = part(Part.Top).measure(loose)
 
+            if (landscape) {
+                // 0 = no lyrics and no queue: the big cover fills the left half, the title
+                // and controls the right half. 1 = the lyrics (or the queue) take the right
+                // side, and the cover and controls move closer together on the left.
+                val s = maxOf(lyricsShown.value, p).coerceIn(0f, 1f)
+                val pad = 16.dp.roundToPx()
+                val half = width / 2f
+                val paneWidth = (width * SidePane).roundToInt()
+                val playerWidth = width - paneWidth
+                val columnSplit = minOf(ControlsColumn.roundToPx(), (playerWidth * 0.62f).roundToInt())
+                val columnWidth = lerp(half, columnSplit.toFloat(), s).roundToInt()
+                val columnX = lerp(half, (playerWidth - columnSplit).toFloat(), s).roundToInt()
+
+                // The cover: as big as fits left of the controls.
+                val coverPx = minOf(height - pad * 2, columnX - pad * 2, MaxLandscapeCover.roundToPx()).coerceAtLeast(1)
+                val cover = part(Part.Cover).measure(Constraints.fixed(coverPx, coverPx))
+
+                // Title and controls, one block centred in their column.
+                val title = part(Part.Title).measure(Constraints(maxWidth = (columnWidth - pad * 2).coerceAtLeast(1)))
+                val controls = part(Part.Controls).measure(Constraints(maxWidth = columnWidth))
+                val titleGap = 16.dp.roundToPx()
+                val blockTop = ((height - title.height - titleGap - controls.height) / 2).coerceAtLeast(0)
+
+                // The lyrics or the queue: the right side, below the top buttons; the
+                // queue's shuffle / repeat / autoplay pills sit level with those buttons.
+                val pills = part(Part.Pills).measure(Constraints(maxWidth = paneWidth))
+                val lowerY = top.height + 4.dp.roundToPx()
+                val lower = part(Part.Lower).measure(Constraints.fixed(paneWidth, (height - lowerY).coerceAtLeast(0)))
+                val paneX = (playerWidth + (1f - s) * paneWidth * 0.25f).roundToInt()
+
+                return@Layout layout(width, height) {
+                    lower.place(paneX, lowerY)
+                    pills.place(playerWidth, (top.height - pills.height) / 2)
+                    top.place(0, 0)
+                    cover.place((columnX - coverPx) / 2, (height - coverPx) / 2)
+                    title.place(columnX + (columnWidth - title.width) / 2, blockTop)
+                    controls.place(columnX + (columnWidth - controls.width) / 2, blockTop + title.height + titleGap)
+                }
+            }
+
             // The heart and menu at the right of the queue's header.
             val headerActions = part(Part.HeaderActions).measure(loose)
 
@@ -597,6 +647,18 @@ private enum class Part { Top, Cover, Title, HeaderActions, Pills, Controls, Low
 private val HeroSpring = spring<Float>(dampingRatio = 0.86f, stiffness = 300f)
 
 private val ThumbSize = 56.dp
+
+/** Landscape: no hero move, the cover stays big and round. */
+private val NoHero: () -> Float = { 0f }
+
+/** Landscape: how much of the width the lyrics (or the queue) take. */
+private const val SidePane = 0.42f
+
+/** Landscape: the title and controls column beside the lyrics. */
+private val ControlsColumn = 320.dp
+
+/** Landscape: the biggest the cover gets. */
+private val MaxLandscapeCover = 360.dp
 private val ThumbCorner = 12.dp
 private const val TitleScaleInQueue = 0.78f
 

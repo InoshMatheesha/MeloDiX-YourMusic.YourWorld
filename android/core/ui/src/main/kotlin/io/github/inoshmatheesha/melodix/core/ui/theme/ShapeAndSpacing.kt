@@ -45,4 +45,10 @@ object MelodixChrome {
     val MiniPlayerHeight = 60.dp
     val SearchBarHeight = 52.dp
     val SideInset = 16.dp
+
+    /** The search pill never gets wider than this (phones held sideways, tablets). */
+    val SearchBarMaxWidth = 600.dp
+
+    /** Held sideways, the tab bar gets this wide at most and the mini player sits beside it. */
+    val SideTabBarMaxWidth = 460.dp
 }

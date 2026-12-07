@@ -51,6 +51,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -187,13 +194,31 @@ fun MelodixAppShell(
     // The More sheet sits on the full bar.
     LaunchedEffect(moreOpen) { if (moreOpen) collapse.expandBar() }
 
+    // Held sideways (landscape) the pages stay clear of the camera cutout and a side
+    // navigation bar (the same gap on both sides, so everything stays centred), and the
+    // tab bar and mini player share one row (see BottomChrome).
+    val sidePadding = WindowInsets.displayCutout.union(WindowInsets.navigationBars)
+        .only(WindowInsetsSides.Horizontal).asPaddingValues()
+    val sideGap = max(sidePadding.calculateLeftPadding(LayoutDirection.Ltr), sidePadding.calculateRightPadding(LayoutDirection.Ltr))
+    val window = LocalWindowInfo.current.containerDpSize
+    val sideways = window.width > window.height
+    val innerWidth = window.width - sideGap * 2
+    val sideInset = MelodixChrome.SideInset
+    val sideBarWidth = if (sideways) min((innerWidth - sideInset * 2) * 0.52f, MelodixChrome.SideTabBarMaxWidth) else null
+
     // Room taken by the fixed top pill and the floating bar, for the pages' padding.
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val barBottomGap = max(navBarBottom, 12.dp)
     val topChrome = statusBarTop + PillTopGap + MelodixChrome.SearchBarHeight + MelodixTheme.spacing.s
     val barTop = barBottomGap + MelodixChrome.TabBarHeight + MelodixTheme.spacing.chromeGap
-    val bottomChrome = barTop + if (showMiniPlayer) MelodixChrome.MiniPlayerHeight + MelodixTheme.spacing.chromeGap else 0.dp
+    val bottomChrome = barTop + if (showMiniPlayer && !sideways) MelodixChrome.MiniPlayerHeight + MelodixTheme.spacing.chromeGap else 0.dp
+    // The More sheet lines up with the right side of the bar (sideways the bar ends mid-screen).
+    val moreEnd = sideGap + when {
+        sideBarWidth == null -> sideInset
+        showMiniPlayer -> innerWidth - sideInset - sideBarWidth
+        else -> (innerWidth - sideBarWidth) / 2
+    }
 
     val barItems = tabs.map {
         BottomBarItem(stringResource(it.label), it.icon, it.selectedIcon, "tab_${it.id}")
@@ -224,6 +249,7 @@ fun MelodixAppShell(
                 startDestination = HomeRoute,
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(horizontal = sideGap)
                     // Everything drawn here is what the glass pill and bar blur. The page
                     // background must be part of it: then the blurred copy is solid and
                     // hides the sharp text under the glass, instead of letting it show through.
@@ -274,7 +300,8 @@ fun MelodixAppShell(
                 visible = !onSearch,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .padding(horizontal = sideGap),
                 enter = fadeIn(motion.effects()),
                 exit = fadeOut(motion.effects()),
             ) {
@@ -317,6 +344,9 @@ fun MelodixAppShell(
                     navController.navigateToPage(page.route)
                 },
                 onDismiss = { moreOpen = false },
+                endOffset = moreEnd,
+                startOffset = sideGap + sideInset,
+                twoColumns = sideways,
             )
 
             // The mini player above the tab bar; scrolling down folds them into one slim row.
@@ -340,6 +370,7 @@ fun MelodixAppShell(
                         },
                         compact = compact,
                         pill = pill,
+                        width = sideBarWidth,
                     )
                 },
                 mini = if (showMiniPlayer) {
@@ -358,6 +389,8 @@ fun MelodixAppShell(
                 } else {
                     null
                 },
+                sideBarWidth = sideBarWidth,
+                modifier = Modifier.padding(horizontal = sideGap),
             )
 
             // Now Playing slides up over everything, the tab bar too.

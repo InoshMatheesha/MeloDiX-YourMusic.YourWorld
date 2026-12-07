@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -180,7 +182,10 @@ fun BoxScope.TrackMenuSheet(
         val (track, from) = shown ?: return@AnimatedVisibility
         GlassSheet(
             modifier = Modifier
+                // Held sideways: not wider than a phone, and never taller than the screen.
+                .widthIn(max = MenuMaxWidth)
                 .fillMaxWidth()
+                .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = MelodixChrome.SideInset, vertical = 12.dp)
                 .testTag("track_menu"),
@@ -196,6 +201,10 @@ fun BoxScope.TrackMenuSheet(
                         .togetherWith(slideOutHorizontally(motion.spatial()) { if (forward) -it / 3 else it / 3 } + fadeOut(motion.effects()))
                 },
                 label = "menuStep",
+                // The actions scroll when the screen is short (a phone held sideways).
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
             ) { current ->
                 when (current) {
                     MenuStep.Actions -> ActionList(track, from, viewModel, onDismiss, onPickPlaylist = { step = MenuStep.Playlists })
@@ -231,6 +240,9 @@ fun BoxScope.TrackMenuSheet(
         )
     }
 }
+
+/** The song menu is never wider than this (a phone held sideways). */
+private val MenuMaxWidth = 560.dp
 
 @Composable
 private fun Grip() {

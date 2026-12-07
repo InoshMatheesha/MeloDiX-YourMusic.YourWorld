@@ -66,7 +66,10 @@ internal fun SearchIsland(
         modifier = modifier
             .layout { measurable, constraints ->
                 val p = morph()
-                val fullWidth = constraints.maxWidth - 2 * MelodixChrome.SideInset.roundToPx()
+                val fullWidth = minOf(
+                    constraints.maxWidth - 2 * MelodixChrome.SideInset.roundToPx(),
+                    MelodixChrome.SearchBarMaxWidth.roundToPx(),
+                )
                 val islandWidth = (ContentInset * 2 + IconSize + IconGap).toPx() + shortWidth
                 val width = lerp(fullWidth.toFloat(), islandWidth.coerceAtMost(fullWidth.toFloat()), p).roundToInt()
                 val height = lerp(MelodixChrome.SearchBarHeight.toPx(), IslandHeight.toPx(), p).roundToInt()

@@ -3,6 +3,8 @@ package io.github.inoshmatheesha.melodix.core.ui.component
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,41 +44,45 @@ fun SearchPill(
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    GlassSurface(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = MelodixChrome.SideInset)
-            .then(if (onClick != null) Modifier.pressScale(interaction, pressedScale = 0.98f) else Modifier)
-            .height(MelodixChrome.SearchBarHeight)
-            .clip(CircleShape)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
-                } else {
-                    Modifier
-                },
-            ),
-        blurBackdrop = blurBackdrop,
-    ) {
-        Row(
+    // Centred, and never wider than SearchBarMaxWidth (a phone held sideways).
+    Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        GlassSurface(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 18.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .widthIn(max = MelodixChrome.SearchBarMaxWidth + MelodixChrome.SideInset * 2)
+                .fillMaxWidth()
+                .padding(horizontal = MelodixChrome.SideInset)
+                .then(if (onClick != null) Modifier.pressScale(interaction, pressedScale = 0.98f) else Modifier)
+                .height(MelodixChrome.SearchBarHeight)
+                .clip(CircleShape)
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+                    } else {
+                        Modifier
+                    },
+                ),
+            blurBackdrop = blurBackdrop,
         ) {
-            Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(24.dp))
-            if (content != null) {
-                content()
-            } else {
-                Text(
-                    text = hint,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 18.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.onSurface, modifier = Modifier.size(24.dp))
+                if (content != null) {
+                    content()
+                } else {
+                    Text(
+                        text = hint,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

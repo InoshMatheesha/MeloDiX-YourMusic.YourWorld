@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixChrome
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
@@ -88,6 +89,8 @@ val TabBarShrink = 12.dp
  *   gone. Read only while measuring and drawing, so scrolling never recomposes the bar.
  * @param pill 0 = full width, 1 = folded into a circle around the first tab (Home),
  *   for the slim row the shell makes with the mini player.
+ * @param width the glass's full width (default: the window's, less the side insets).
+ *   The bar must be measured that wide plus the side insets.
  */
 @Composable
 fun MelodixBottomBar(
@@ -97,12 +100,13 @@ fun MelodixBottomBar(
     modifier: Modifier = Modifier,
     compact: () -> Float = { 0f },
     pill: () -> Float = { 0f },
+    width: Dp? = null,
 ) {
     val haptics = LocalHapticFeedback.current
     val drop = rememberLiquidDrop(selectedIndex.coerceAtLeast(0))
     // The tabs keep their full-width layout and the glass folds around them, so Home
     // stays where it is and ends up alone in the circle.
-    val fullWidth = LocalWindowInfo.current.containerDpSize.width - MelodixChrome.SideInset * 2
+    val fullWidth = width ?: (LocalWindowInfo.current.containerDpSize.width - MelodixChrome.SideInset * 2)
     Box(
         modifier = modifier
             .fillMaxWidth()

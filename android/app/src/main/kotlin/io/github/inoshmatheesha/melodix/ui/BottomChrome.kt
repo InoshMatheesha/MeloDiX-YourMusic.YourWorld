@@ -33,8 +33,14 @@ private val SlimGap = 8.dp
  *
  * The spring is read only while measuring and drawing: folding never recomposes.
  *
+ * Held sideways ([sideBarWidth] set), there is room for one row only: the bar (that
+ * wide) sits on the left and the mini player beside it on the right. Without a song the
+ * bar is centred. Scrolling down only makes the bar a little lower, without its labels;
+ * nothing folds into a circle.
+ *
  * @param bar the tab bar, given how compact (labels) and how folded (circle) to be.
  * @param mini the mini player, given how compact to be; null when nothing is loaded.
+ * @param sideBarWidth the bar's glass width when held sideways; null in portrait.
  */
 @Composable
 internal fun BottomChrome(
@@ -43,6 +49,7 @@ internal fun BottomChrome(
     bar: @Composable (compact: () -> Float, pill: () -> Float) -> Unit,
     mini: (@Composable (compact: () -> Float) -> Unit)?,
     modifier: Modifier = Modifier,
+    sideBarWidth: Dp? = null,
 ) {
     val motion = MelodixTheme.motion
     val chromeGap = MelodixTheme.spacing.chromeGap
@@ -57,7 +64,8 @@ internal fun BottomChrome(
 
     val compact = { fold.value }
     // Without a mini player there is nothing to share the row with: no circle.
-    val pill = { fold.value * miniIn.value }
+    // Sideways the two already share one row: no circle either.
+    val pill = if (sideBarWidth != null) NoPill else { { fold.value * miniIn.value } }
 
     Layout(
         modifier = modifier.fillMaxSize(),
@@ -75,10 +83,27 @@ internal fun BottomChrome(
         val side = MelodixChrome.SideInset.roundToPx()
         val gapBottom = barBottomGap.roundToPx()
 
+        val miniMeasurable = measurables.firstOrNull { it.layoutId == "mini" }
+
+        if (sideBarWidth != null) {
+            // Sideways: the bar on the left (centred while there is no song), the mini
+            // player beside it, both centred on the same line.
+            val barGlass = sideBarWidth.roundToPx()
+            val bar = measurables.first { it.layoutId == "bar" }.measure(Constraints(maxWidth = barGlass + side * 2))
+            val barTop = height - gapBottom - bar.height
+            val barLeft = lerp((width - barGlass) / 2f, side.toFloat(), miniIn.value).roundToInt()
+            val miniX = side + barGlass + SlimGap.roundToPx()
+            val miniWidth = (width - side - miniX).coerceAtLeast(1)
+            val miniHeight = MelodixChrome.MiniPlayerHeight.roundToPx()
+            val mini = miniMeasurable?.measure(Constraints.fixed(miniWidth, miniHeight))
+            return@Layout layout(width, height) {
+                bar.place(barLeft - side, barTop)
+                mini?.place(miniX, barTop + (bar.height - miniHeight) / 2)
+            }
+        }
+
         val bar = measurables.first { it.layoutId == "bar" }.measure(Constraints(maxWidth = width))
         val barTop = height - gapBottom - bar.height
-
-        val miniMeasurable = measurables.firstOrNull { it.layoutId == "mini" }
         val full = width - side * 2
         // The Home circle is as wide as the folded bar is high.
         val circle = (MelodixChrome.TabBarHeight - TabBarShrink).roundToPx()
@@ -100,6 +125,9 @@ internal fun BottomChrome(
         }
     }
 }
+
+/** Sideways: the bar never folds into a circle. */
+private val NoPill: () -> Float = { 0f }
 
 /** Folding and opening: quick, with a little bounce. */
 private val FoldSpring = spring<Float>(dampingRatio = 0.8f, stiffness = 420f)

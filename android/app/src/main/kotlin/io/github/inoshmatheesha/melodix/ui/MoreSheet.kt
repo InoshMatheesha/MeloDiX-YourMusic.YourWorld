@@ -13,6 +13,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +49,11 @@ import io.github.inoshmatheesha.melodix.navigation.MelodixPage
 /**
  * The More sheet: every page that is not in the tab bar. It springs up from the
  * More tab above the bar, with a dimmed backdrop; tap outside or press back to close.
+ *
+ * @param endOffset from the right edge to the More tab's right side.
+ * @param startOffset the least room kept on the left.
+ * @param twoColumns the pages side by side in two columns (a phone held sideways,
+ *   where one tall column would not fit above the bar).
  */
 @Composable
 fun BoxScope.MoreSheet(
@@ -54,6 +63,9 @@ fun BoxScope.MoreSheet(
     bottomOffset: Dp,
     onPick: (MelodixPage) -> Unit,
     onDismiss: () -> Unit,
+    endOffset: Dp = MelodixChrome.SideInset,
+    startOffset: Dp = MelodixChrome.SideInset,
+    twoColumns: Boolean = false,
 ) {
     val motion = MelodixTheme.motion
 
@@ -75,7 +87,7 @@ fun BoxScope.MoreSheet(
         visible = visible,
         modifier = Modifier
             .align(Alignment.BottomEnd)
-            .padding(bottom = bottomOffset, start = MelodixChrome.SideInset, end = MelodixChrome.SideInset),
+            .padding(bottom = bottomOffset, start = startOffset, end = endOffset),
         // Grows out of the More tab (bottom right corner).
         enter = fadeIn(motion.effects()) +
             scaleIn(motion.spatial(), initialScale = 0.85f, transformOrigin = TransformOrigin(1f, 1f)) +
@@ -86,7 +98,7 @@ fun BoxScope.MoreSheet(
     ) {
         GlassSheet(
             modifier = Modifier
-                .width(260.dp)
+                .width(if (twoColumns) 480.dp else 260.dp)
                 .testTag("more_sheet"),
             blurBackdrop = false,
         ) {
@@ -99,8 +111,24 @@ fun BoxScope.MoreSheet(
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.25f)),
             )
-            pages.forEach { page ->
-                MoreRow(page = page, selected = page == currentPage, onClick = { onPick(page) })
+            // Scrolls if it is still too tall for the screen.
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                if (twoColumns) {
+                    pages.chunked(2).forEach { pair ->
+                        Row {
+                            pair.forEach { page ->
+                                Box(Modifier.weight(1f)) {
+                                    MoreRow(page = page, selected = page == currentPage, onClick = { onPick(page) })
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    pages.forEach { page ->
+                        MoreRow(page = page, selected = page == currentPage, onClick = { onPick(page) })
+                    }
+                }
             }
         }
     }
