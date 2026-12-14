@@ -1,5 +1,4 @@
-# Code-signs one file for the Melodix build. Tauri calls this for melodix.exe
-# and for the NSIS installer (see bundle.windows.signCommand in tauri.conf.json).
+# Signs one file with the Melodix certificate. build-release.ps1 and the installer script call this.
 #
 # Where the certificate comes from, first match wins:
 #   1. MELODIX_SIGN_PFX (+ MELODIX_SIGN_PASSWORD): a .pfx file
@@ -62,8 +61,7 @@ function Get-CertArgs {
     return $null
 }
 
-# Third-party files that already carry a valid signature (e.g. Microsoft's
-# WebView2Loader.dll) keep it instead of being re-signed as ours.
+# Files that already carry a valid signature keep it.
 $existing = Get-AuthenticodeSignature -LiteralPath $File
 if ($existing.Status -eq 'Valid') {
     Write-Host "Already validly signed by $($existing.SignerCertificate.Subject): $File"

@@ -1,40 +1,43 @@
-# One-command signed release build:
+# Builds the signed release installer into dist\.
 #   powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1
-#
-# Fetches the bundled Node runtime if needed, builds with Tauri (which signs
-# melodix.exe, the NSIS plugins, the uninstaller and the installer through
-# scripts\sign.ps1), then prints each signature and the installer's SHA-256 for
-# the release notes.
+# Needs the Rust GNU toolchain, MSYS2 mingw64 and NSIS 3.
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
-
 $local = Join-Path $root 'signing\local.ps1'
 if (Test-Path $local) { . $local }
-
 $env:Path = "$env:USERPROFILE\.cargo\bin;C:\msys64\mingw64\bin;$env:Path"
-# The Tauri NSIS bundler looks for signtool itself (SDK only, not PATH).
-if ($env:MELODIX_SIGNTOOL -and -not $env:TAURI_WINDOWS_SIGNTOOL_PATH) {
-    $env:TAURI_WINDOWS_SIGNTOOL_PATH = $env:MELODIX_SIGNTOOL
+
+$version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
+$sign = Join-Path $PSScriptRoot 'sign.ps1'
+
+# NSIS: MELODIX_MAKENSIS, then PATH, then the usual folders.
+$nsis = @(
+    $env:MELODIX_MAKENSIS,
+    (Get-Command makensis.exe -ErrorAction SilentlyContinue).Source,
+    "${env:ProgramFiles(x86)}\NSIS\makensis.exe",
+    "$env:LOCALAPPDATA\tauri\NSIS\makensis.exe"
+) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
+if (-not $nsis) { throw 'makensis.exe not found. Install NSIS 3 or set MELODIX_MAKENSIS.' }
+
+cargo.exe build --release --locked
+if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
+
+$dist = Join-Path $root 'dist'
+New-Item -ItemType Directory -Force $dist | Out-Null
+$exe = Join-Path $dist 'melodix.exe'
+Copy-Item 'target\release\melodix.exe' $exe -Force
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File $sign $exe
+if ($LASTEXITCODE -ne 0) { throw 'signing melodix.exe failed' }
+
+$setup = Join-Path $dist "Melodix_${version}_x64-setup.exe"
+& $nsis /V2 "/DVERSION=$version" "/DEXE=$exe" "/DOUT=$setup" "/DSIGN=$sign" (Join-Path $root 'installer\melodix.nsi')
+if ($LASTEXITCODE -ne 0) { throw 'makensis failed' }
+
+foreach ($f in $exe, $setup) {
+    $s = Get-AuthenticodeSignature $f
+    $who = if ($s.SignerCertificate) { "$($s.SignerCertificate.Subject) $($s.SignerCertificate.Thumbprint)" } else { 'UNSIGNED' }
+    Write-Host ("{0}`n  signer: {1}" -f $f, $who)
 }
-
-& (Join-Path $PSScriptRoot 'fetch-node.ps1')   # throws if the runtime can't be verified
-
-# Re-running on an already-built tree is fine: signtool replaces the existing
-# signature. Tauri may warn that the bundle type was already patched in; that
-# marker is only used by Tauri's updater plugin, which Melodix does not use.
-
-if (-not (Test-Path (Join-Path $root 'node_modules\@tauri-apps\cli'))) { npm install --no-audit --no-fund }
-npx tauri build
-if ($LASTEXITCODE -ne 0) { throw 'tauri build failed' }
-
-$version = (Get-Content (Join-Path $root 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
-$setup = Join-Path $root "src-tauri\target\release\bundle\nsis\Melodix_${version}_x64-setup.exe"
-# Only the installer is checked here: Tauri signs a patched copy of melodix.exe
-# for the installer, then puts the original (unsigned) binary back in
-# target\release, so that file says nothing about what users get.
-$s = Get-AuthenticodeSignature $setup
-$who = if ($s.SignerCertificate) { $s.SignerCertificate.Subject } else { 'UNSIGNED' }
-Write-Host ("{0}`n  signer: {1}  status: {2}" -f $setup, $who, $s.Status)
 Write-Host "SHA-256: $((Get-FileHash $setup -Algorithm SHA256).Hash)"

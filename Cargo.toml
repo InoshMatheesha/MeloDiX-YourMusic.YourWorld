@@ -1,0 +1,53 @@
+[package]
+name = "melodix"
+version = "3.0.2"
+edition = "2024"
+license = "MIT"
+authors = ["Inosh Matheesha"]
+description = "Melodix - Your Music. Your World. Native Rust player"
+
+[dependencies]
+anyhow = "1"
+crossbeam-channel = "0.5"
+flate2 = "1"
+eframe = { version = "0.37", default-features = false, features = ["glow"] }
+egui = "0.37"
+env_logger = { version = "0.11", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }
+lofty = "0.22"
+log = "0.4"
+rand = "0.9"
+realfft = "3"
+resvg = { version = "0.45", default-features = false }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls", "gzip", "json"] }
+rfd = "0.15"
+rodio = { version = "0.22", default-features = false, features = ["playback", "symphonia-aac", "symphonia-isomp4", "symphonia-mp3", "symphonia-flac", "symphonia-wav", "symphonia-vorbis", "symphonia-ogg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+raw-window-handle = "0.6"
+souvlaki = "0.8"
+tray-icon = "0.21"
+open = "5"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Cryptography", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_System_Threading", "Win32_System_Registry", "Data_Xml_Dom", "UI_Notifications", "Foundation"] }
+
+[features]
+# Development only: saves pictures of every screen.
+tour = []
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
