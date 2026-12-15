@@ -1,6 +1,7 @@
 // The pages in the middle panel.
 use crate::gfx::*;
 use crate::kit::*;
+use crate::liquid::*;
 use crate::model::*;
 use crate::player::*;
 use crate::shell::*;
@@ -72,6 +73,32 @@ impl View {
             }
         }
         (list.len() as f32 * (h + 4.0), out)
+    }
+
+    // The same, and each row can be dragged to another place: answers (from, to) after a drop.
+    #[allow(clippy::type_complexity)]
+    fn rows_free(&mut self, ui: &mut Ui, core: &Core, at: Pos2, w: f32, list: &[Track], name: &str, scroll: &str, lock: usize, o: &RowLook) -> (f32, Option<(usize, Hit)>, Option<(usize, usize)>) {
+        let (h, clip) = (64.0, ui.clip_rect());
+        let l = Rail { key: name, scroll, n: list.len(), step: h + 4.0, top: at.y, lock, clip };
+        if let Some((y, k)) = self.row_gap(ui, &l) {
+            let g = rr(at.x, y, w, h);
+            fill(ui.painter(), g, 20.0, fade(self.t.primary, 0.06 * k));
+            stroke(ui.painter(), g, 20.0, 1.0, fade(self.t.primary, 0.22 * k));
+        }
+        let mut out = None;
+        for i in self.rows_of(&l) {
+            let r = rr(at.x, self.row_y(&l, i), w, h);
+            if !r.intersects(clip) && self.lifted(name) != Some(i) {
+                continue;
+            }
+            let o = RowLook { rail: Some((l, i)), ..o.clone() };
+            let x = self.row(ui, core, r, i + 1, &list[i], &o);
+            if x != Hit::None {
+                out = Some((i, x));
+            }
+        }
+        let moved = self.rows_settle(ui, &l, |i| list[i].key());
+        (l.n as f32 * l.step, out, moved)
     }
 
     // ---------- home ----------
@@ -284,23 +311,24 @@ impl View {
         let f = &core.found;
         let mut x = a.left();
         let mut y = a.top();
-        for (i, s) in ["All", "Songs", "Artists", "Albums"].iter().enumerate() {
-            let on = self.chip == i;
+        let names = ["All", "Songs", "Artists", "Albums"];
+        let chips = names.map(|s| {
             let w = line(ui.painter(), s, &st(13.0, 600, self.t.on)).size().x + 30.0;
-            let r = rr(x, y, w, 32.0);
-            let q = hit(ui, r, ("chip", i));
-            if on {
-                pill_clear(ui.painter(), r, &self.t);
-            } else {
-                fill(ui.painter(), r, 16.0, self.t.raised());
-                fill(ui.painter(), r, 16.0, self.t.veil(if q.hovered() { 0.06 } else { 0.0 }));
-                stroke(ui.painter(), r, 16.0, 1.0, self.t.line);
-            }
-            text(ui.painter(), r.center(), Align2::CENTER_CENTER, s, st(13.0, 600, if on { self.t.primary } else { self.t.on_var }));
+            x += w + 8.0;
+            rr(x - w - 8.0, y, w, 32.0)
+        });
+        for (i, r) in chips.iter().enumerate() {
+            let q = hit(ui, *r, ("chip", i));
+            fill(ui.painter(), *r, 16.0, self.t.raised());
+            fill(ui.painter(), *r, 16.0, self.t.veil(if q.hovered() { 0.06 } else { 0.0 }));
+            stroke(ui.painter(), *r, 16.0, 1.0, self.t.line);
             if q.clicked() {
                 self.chip = i;
             }
-            x += w + 8.0;
+        }
+        let drop = self.water(ui, "chips", Some((self.chip, chips[self.chip])), chips[0].union(chips[3]), Water::Tint);
+        for (r, s) in chips.iter().zip(names) {
+            text(ui.painter(), r.center(), Align2::CENTER_CENTER, s, st(13.0, 600, mix(self.t.on_var, self.t.primary, drop.over(*r))));
         }
         y += 46.0;
         let chip = self.chip;
@@ -356,10 +384,10 @@ impl View {
         }
         if f.busy && f.songs.is_empty() {
             // The logo breathes while results are on the way.
-            let k = 0.75 + 0.25 * (self.time * 4.0).sin() as f32;
+            let k = 0.75 + 0.25 * (self.flow * 4.0).sin() as f32;
             let c = pos2(a.center().x, y + 130.0);
             shadow(ui.painter(), Rect::from_center_size(c, vec2(70.0, 34.0)), 12.0, 0.0, 40.0, 0.0, fade(NEON[1], 0.4 * k));
-            mark(ui.painter(), Rect::from_center_size(c, Vec2::splat(106.0)), (self.time * 0.4) as f32);
+            mark(ui.painter(), Rect::from_center_size(c, Vec2::splat(106.0)), (self.flow * 0.4) as f32);
             ui.ctx().request_repaint();
             y += 260.0;
         } else if !f.busy && f.songs.is_empty() && f.albums.is_empty() {
@@ -418,7 +446,11 @@ impl View {
         }
         let from = l.queue_pos.min(l.queue.len() - 1);
         let o = RowLook { extra: "close", from: From::Other, ..RowLook::new(2, From::Other) };
-        let (h, x) = self.rows(ui, core, pos2(a.left(), a.top() + 56.0), a.width(), &l.queue[from..], 1, 64.0, &o);
+        // The playing song stays on top.
+        let (h, x, moved) = self.rows_free(ui, core, pos2(a.left(), a.top() + 56.0), a.width(), &l.queue[from..], "queue", "queue", 1, &o);
+        if let Some((a, b)) = moved {
+            self.core(move |c| c.move_item(from + a, from + b));
+        }
         match x {
             Some((0, Hit::Play)) => self.core(|c| c.toggle()),
             Some((i, Hit::Play)) => self.core(move |c| c.jump(from + i)),
@@ -572,7 +604,12 @@ impl View {
             return 320.0;
         }
         let o = RowLook { extra: "close", ..RowLook::new(6, From::Playlist(pl.id.clone())) };
-        let (h, x) = self.rows(ui, core, pos2(a.left(), top), a.width(), &pl.tracks, 1, 64.0, &o);
+        let key = format!("pl-{id}");
+        let (h, x, moved) = self.rows_free(ui, core, pos2(a.left(), top), a.width(), &pl.tracks, &key, &key, 0, &o);
+        if let Some((a, b)) = moved {
+            let id = pl.id.clone();
+            self.core(move |c| c.move_in_list(&id, a, b));
+        }
         match x {
             Some((i, Hit::Play)) => self.acts.push(Act::Play(pl.tracks.clone(), i)),
             Some((i, Hit::Extra)) => {
@@ -748,16 +785,16 @@ impl View {
 
         let mut y = hero.bottom() - 28.0;
         let c = r.center().x;
+        let tab = |i: usize| rr(c - 176.0 + i as f32 * 184.0, y, 168.0, 70.0);
+        let drop = self.water(ui, "artist", Some((self.artist_tab, tab(self.artist_tab))), tab(0).union(tab(1)), Water::Clear);
         for (i, (label, ic)) in [("Tracks", "note"), ("Albums", "grid")].into_iter().enumerate() {
-            let b = rr(c - 176.0 + i as f32 * 184.0, y, 168.0, 70.0);
-            let on = self.artist_tab == i;
+            let b = tab(i);
             let q = hit(ui, b, ("ar-tab", i));
-            if on {
-                pill_clear(&p, b, &self.t);
-            } else if q.hovered() {
-                fill(&p, b, 35.0, self.t.veil(0.04));
+            let wet = drop.over(b);
+            if q.hovered() {
+                fill(&p, b, 35.0, self.t.veil(0.04 * (1.0 - wet)));
             }
-            let col = if on { self.t.on } else { self.t.on_var };
+            let col = mix(self.t.on_var, self.t.on, wet);
             icon(&p, ic, pos2(b.center().x, b.top() + 22.0), 20.0, col);
             text(&p, pos2(b.center().x, b.top() + 48.0), Align2::CENTER_CENTER, label, st(15.4, 600, col));
             if q.clicked() {
@@ -828,14 +865,12 @@ impl View {
 
         let tabs = rr(a.left(), r.bottom() + 16.0, 440.0, 44.0);
         fill(&p, tabs, 22.0, self.t.veil(0.02));
+        let tab = |i: usize| rr(tabs.left() + 4.0 + i as f32 * 109.0, tabs.top() + 4.0, 105.0, 36.0);
+        let drop = self.water(ui, "wrapped", Some((self.wrapped_tab, tab(self.wrapped_tab.min(3)))), tab(0).union(tab(3)), Water::Tint);
         for (i, s) in ["Today", "Month", "Year", "All time"].iter().enumerate() {
-            let b = rr(tabs.left() + 4.0 + i as f32 * 109.0, tabs.top() + 4.0, 105.0, 36.0);
-            let on = self.wrapped_tab == i;
+            let b = tab(i);
             let q = hit(ui, b, ("wt", i));
-            if on {
-                pill(&p, b, &self.t);
-            }
-            let c = if on { self.t.on_primary } else if q.hovered() { self.t.on } else { self.t.on_var };
+            let c = mix(if q.hovered() { self.t.on } else { self.t.on_var }, self.t.primary, drop.over(b));
             text(&p, b.center(), Align2::CENTER_CENTER, s, st(15.44, 600, c));
             if q.clicked() {
                 self.wrapped_tab = i;

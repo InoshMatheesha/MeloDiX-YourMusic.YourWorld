@@ -18,7 +18,7 @@ pub struct Memory {
 }
 
 // A curve through the points, close enough to look round.
-fn smooth(pts: &[Pos2]) -> Vec<Pos2> {
+pub fn curve(pts: &[Pos2]) -> Vec<Pos2> {
     let n = pts.len();
     let mut out = Vec::with_capacity(n * 6);
     for i in 0..n - 1 {
@@ -97,7 +97,7 @@ impl View {
         let bw = (cell * (1.0 - s.viz_gap / 100.0)).max(1.0);
         let at = |i: usize| r.left() + i as f32 * cell + (cell - bw) / 2.0;
         let tall = |i: usize| (val(i) * h).clamp(2.0, h - 1.0);
-        let t = self.time as f32;
+        let t = self.flow as f32;
         let frames = self.dt * 60.0;
         // The outline of the sound, used by neon and aurora.
         let outline = || {
@@ -128,7 +128,7 @@ impl View {
                     pos2(r.left() + (i + 1) as f32 * w / (count + 1) as f32, r.bottom() - y)
                 }));
                 v.push(r.right_bottom());
-                let v = smooth(&v);
+                let v = curve(&v);
                 let col = |x: f32| fade(across(x), op);
                 area(p, &v, r.bottom(), 0.0, &col, &col);
                 // A lighter inner swell gives the liquid some depth.
@@ -165,7 +165,7 @@ impl View {
                 }
             }
             "neon" => {
-                let v = smooth(&outline());
+                let v = curve(&outline());
                 area(p, &v, r.bottom(), 6.0, &|_| fade(c[1], 0.7 * op), &|_| fade(c[1], 0.0));
                 let lw = (h / 16.0).clamp(1.5, 2.5);
                 for (k, a) in [(14.0, 0.05), (9.0, 0.08), (5.0, 0.16)] {
@@ -182,7 +182,7 @@ impl View {
                     let lf = l as f32;
                     let big = [1.0, 0.74, 0.5][l];
                     let q: Vec<Pos2> = v.iter().enumerate().map(|(i, q)| pos2(q.x, r.bottom() - (r.bottom() - q.y) * big * (0.82 + 0.18 * (t * (1.3 + lf * 0.35) + i as f32 * 0.45 + lf * 2.1).sin()))).collect();
-                    let q = smooth(&q);
+                    let q = curve(&q);
                     let a = [0.85, 0.7, 0.6][l];
                     let span = |y: f32| 1.0 - ((y - r.top()) / h).clamp(0.0, 1.0);
                     let top: Vec<(f32, f32)> = q.iter().map(|q| (q.x, span(q.y))).collect();

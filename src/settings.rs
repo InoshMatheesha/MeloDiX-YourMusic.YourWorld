@@ -2,6 +2,7 @@
 use crate::gfx::*;
 use crate::icons::LOGOS;
 use crate::kit::*;
+use crate::liquid::*;
 use crate::model::*;
 use crate::player::*;
 use crate::shell::*;
@@ -88,25 +89,35 @@ impl Form {
         hit
     }
 
-    // Slider with a value at the right and words under it.
+    // Name and value, the slider, and words under it that can be clicked.
     fn slide(&mut self, v: &View, ui: &Ui, name: &str, val: f32, lo: f32, hi: f32, step: f32, unit: &str, marks: &[(f32, &str)]) -> Option<f32> {
         if !self.wants(name, "") {
             return None;
         }
-        self.back(v, ui, 109.0);
+        self.back(v, ui, 96.0);
         let p = ui.painter();
         self.names(v, ui, self.x + 16.0, 300.0, name, "");
         let shown = if unit == "s" && val == 0.0 { "Off".into() } else { format!("{}{unit}", (val * 10.0).round() / 10.0) };
-        text(p, pos2(self.x + self.w - 16.0, self.y + 19.5), Align2::RIGHT_CENTER, &shown, st(15.4375, 400, v.t.on));
-        let r = rr(self.x + 16.0, self.y + 37.0, self.w - 32.0, 28.0);
-        for (k, s) in marks {
-            let x = egui::lerp(r.left() + 3.0..=r.right() - 3.0, *k);
-            fill(p, rr(x - 1.0, self.y + 75.0, 2.0, 10.0), 1.0, v.t.on_var);
-            let (at, a) = if *k <= 0.0 { (x - 1.0, Align2::LEFT_CENTER) } else if *k >= 1.0 { (x + 1.0, Align2::RIGHT_CENTER) } else { (x, Align2::CENTER_CENTER) };
-            text(p, pos2(at, self.y + 97.5), a, s, st(13.0625, 400, v.t.on_var));
+        let k = (val - lo) / (hi - lo);
+        let rest = marks.iter().find(|m| m.1 == "Default").map(|m| m.0);
+        let away = rest.is_some_and(|m| (m - k).abs() * (hi - lo) > step * 0.6);
+        v.value(p, pos2(self.x + self.w - 16.0, self.y + 20.5), &shown, away, v.held(ui, ("set", name, self.n)));
+        let r = rr(self.x + 16.0, self.y + 36.0, self.w - 32.0, 28.0);
+        let mut got = None;
+        for (i, (m, s)) in marks.iter().enumerate() {
+            let (at, a) = if *m <= 0.0 { (r.left(), Align2::LEFT_CENTER) } else if *m >= 1.0 { (r.right(), Align2::RIGHT_CENTER) } else { (slide_x(r, *m), Align2::CENTER_CENTER) };
+            let here = (m - k).abs() * (hi - lo) < step * 0.6;
+            let w = line(p, s, &st(13.0625, 500, v.t.on)).size().x;
+            let b = a.anchor_rect(Rect::from_min_size(pos2(at, self.y + 77.0), vec2(w, 20.0)));
+            let x = hit(ui, b.expand(4.0), ("mark", name, i, self.n));
+            text(p, pos2(at, self.y + 77.0), a, s, st(13.0625, 500, if here { v.t.primary } else if x.hovered() { v.t.on } else { v.t.outline }));
+            if x.clicked() {
+                got = Some(*m);
+            }
         }
-        let got = v.slider(ui, r, ("set", name, self.n), (val - lo) / (hi - lo));
-        self.y += 115.0;
+        let dots: Vec<f32> = marks.iter().map(|m| m.0).filter(|m| *m > 0.0 && *m < 1.0).collect();
+        let got = v.slider(ui, r, ("set", name, self.n), k, &Slide { marks: &dots, show: &shown, rest, ..Default::default() }).or(got);
+        self.y += 102.0;
         got.map(|k| ((lo + k * (hi - lo)) / step).round() * step).filter(|n| *n != val)
     }
 
@@ -263,6 +274,17 @@ impl View {
         let mut q = std::mem::take(&mut self.set_query);
         self.field(ui, Rect::from_min_max(pos2(s.left() + 44.0, s.top()), pos2(s.right() - 16.0, s.bottom())), "set-find", &mut q, "Search settings...", 15.4, 400);
         self.set_query = q;
+        // The places come first, so the drop lies under the names.
+        let mut y = at.y + 52.0;
+        let spots = std::array::from_fn::<Rect, 9, _>(|i| {
+            if !TABS[i].0.is_empty() {
+                y += if i == 0 { 43.0 } else { 39.0 };
+            }
+            y += 48.0;
+            rr(at.x + 8.0, y - 48.0, 219.0, 46.0)
+        });
+        let goal = self.set_query.is_empty().then(|| (self.set_tab, spots[self.set_tab]));
+        let drop = self.water(ui, "settings", goal, spots[0].union(spots[8]), Water::Tint);
         let mut y = at.y + 52.0;
         for (i, (group, name, ic, _)) in TABS.iter().enumerate() {
             if !group.is_empty() {
@@ -270,21 +292,15 @@ impl View {
                 text(&p, pos2(at.x + 26.0, y + 8.5), Align2::LEFT_CENTER, &group.to_uppercase(), st(13.0625, 700, fade(self.t.on_var, 0.65)).gap(1.045));
                 y += 25.0;
             }
-            let b = rr(at.x + 8.0, y, 219.0, 46.0);
-            let on = self.set_tab == i && self.set_query.is_empty();
+            let b = spots[i];
             let x = hit(ui, b, ("set-nav", i));
             let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered(), 0.15);
-            if on {
-                shadow(&p, b, 23.0, 4.0, 14.0, -2.0, fade(self.t.primary, 0.35));
-                pill(&p, b, &self.t);
-            } else {
-                fill(&p, b, 23.0, fade(self.t.on, 0.08 * h));
-            }
+            let wet = drop.over(b);
+            fill(&p, b, 23.0, fade(self.t.on, 0.06 * h * (1.0 - wet)));
             let box_r = rr(b.left() + 8.0, b.top() + 8.0, 30.0, 30.0);
-            let (bg, fg) = if on { (fade(self.t.on_primary, 0.18), self.t.on_primary) } else { (fade(self.t.primary, 0.14), self.t.primary) };
-            fill(&p, box_r, if on { 15.0 } else { 10.0 + 5.0 * h }, bg);
-            icon(&p, ic, box_r.center(), 18.0, fg);
-            text(&p, pos2(b.left() + 50.0, b.center().y), Align2::LEFT_CENTER, name, st(16.625, 500, if on { self.t.on_primary } else { mix(self.t.on_var, self.t.on, h) }));
+            fill(&p, box_r, 10.0 + 5.0 * h.max(wet), mix(fade(self.t.primary, 0.12), self.t.primary, wet));
+            icon(&p, ic, box_r.center(), 18.0, mix(self.t.primary, self.t.on_primary, wet));
+            text(&p, pos2(b.left() + 50.0, b.center().y), Align2::LEFT_CENTER, name, st(16.625, 500, mix(self.t.on_var, self.t.on, h.max(wet))));
             if x.clicked() {
                 self.set_tab = i;
                 self.set_query.clear();
@@ -401,6 +417,13 @@ impl View {
             }
             f.y += 80.0 + PRESETS.len().div_ceil(3) as f32 * 229.5;
         }
+        if f.label(self, ui, "Player bar", "A glass bar that floats over the bottom edge, or one along the whole width") {
+            const B: [(&str, &str); 2] = [("float", "Floating"), ("full", "Full width")];
+            let (t, now) = (self.t, s.bar.clone());
+            if let Some(i) = f.cards(self, ui, "bar", 2, 2, 118.0, |i| B[i].0 == now || i == 0 && now != "full", |p, r, i, on| bar_card(p, r, i == 1, on, B[i].1, &t)) {
+                self.set(move |s| s.bar = B[i].0.into());
+            }
+        }
         if f.label(self, ui, "Palette style", "How strongly the accent colors the app") {
             let (t, now) = (self.t, s.palette.clone());
             let looks: Vec<Theme> = PALETTES.iter().map(|q| Theme::new(&Settings { palette: q.0.into(), ..s.clone() }, None, false)).collect();
@@ -434,11 +457,15 @@ impl View {
             let (h, _, _) = to_hsl(hex(&s.accent).unwrap_or_default());
             let r = rr(f.x + 16.0, f.y, f.w - 32.0, 22.0);
             let stops: Vec<(f32, Color32)> = (0..=12).map(|i| (i as f32 / 12.0, hsl(i as f32 * 30.0, 0.7, 0.55))).collect();
-            hgrad(ui.painter(), r.shrink2(vec2(0.0, 5.0)), 6.0, &stops);
-            let x = ui.interact(r, ui.scope_id().with("hue"), Sense::click_and_drag());
-            ui.painter().circle_filled(pos2(r.left() + 8.0 + h / 360.0 * (r.width() - 16.0), r.center().y), 9.0, Color32::WHITE);
-            ui.painter().circle_filled(pos2(r.left() + 8.0 + h / 360.0 * (r.width() - 16.0), r.center().y), 6.0, hsl(h, 0.7, 0.55));
-            if let Some(q) = x.interact_pointer_pos().filter(|_| x.dragged() || x.clicked()) {
+            let x = ui.interact(r, ui.scope_id().with("hue"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
+            let hot = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered() || x.dragged(), 0.16);
+            hgrad(ui.painter(), r.shrink2(vec2(0.0, 7.0 - hot)), 4.0 + hot, &stops);
+            let k = pos2(r.left() + 8.0 + h / 360.0 * (r.width() - 16.0), r.center().y);
+            ui.painter().circle_filled(k, 10.0 + 7.0 * hot, fade(hsl(h, 0.7, 0.55), 0.25 * hot));
+            shadow(ui.painter(), Rect::from_center_size(k, Vec2::splat(20.0)), 10.0, 2.0, 8.0, 0.0, black(0.4));
+            ui.painter().circle_filled(k, 10.0, Color32::WHITE);
+            ui.painter().circle_filled(k, 7.0, hsl(h, 0.7, 0.55));
+            if let Some(q) = x.interact_pointer_pos().filter(|_| x.is_pointer_button_down_on()) {
                 let h = ((q.x - r.left() - 8.0) / (r.width() - 16.0)).clamp(0.0, 1.0) * 359.0;
                 self.set(move |s| s.accent = to_hex(hsl(h, 0.56, 0.5)));
             }
@@ -456,7 +483,7 @@ impl View {
         if f.toggle(self, ui, "Tint background", "Mix the accent color into the panels", s.tint_bg) {
             self.set(|s| s.tint_bg ^= true);
         }
-        if f.toggle(self, ui, "High contrast text", "", s.contrast) {
+        if f.toggle(self, ui, "High contrast text", "Brighter names and descriptions", s.contrast) {
             self.set(|s| s.contrast ^= true);
         }
     }
@@ -506,40 +533,42 @@ impl View {
         }
         let file = |p: &str| std::path::Path::new(p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let now = if s.banner_media.is_empty() { "Pictures, GIFs and videos work".to_string() } else { file(&s.banner_media) };
-        match f.pair(self, ui, "Banner media", &now, "Choose file", "Reset to track art") {
+        let back = if s.banner_media.is_empty() { "" } else { "Reset to track art" };
+        match f.pair(self, ui, "Banner media", &now, "Choose file", back) {
             Some(0) => self.acts.push(Act::Pick(5)),
             Some(_) => self.set(|s| s.banner_media.clear()),
             None => {}
         }
         let fits = ["fit", "zoom", "stretch"];
-        if let Some(i) = f.choose(self, ui, "Banner fit", "", &["Fit", "Zoom", "Stretch"], fits.iter().position(|p| *p == s.banner_fit).unwrap_or(1)) {
+        if s.banner_on && let Some(i) = f.choose(self, ui, "Banner fit", "", &["Fit", "Zoom", "Stretch"], fits.iter().position(|p| *p == s.banner_fit).unwrap_or(1)) {
             self.set(move |s| s.banner_fit = fits[i].into());
         }
-        if let Some(v) = f.slide(self, ui, "Banner blur", s.banner_blur, 0.0, 12.0, 1.0, "px", &[(0.0, "0px"), (0.25, "3px"), (1.0, "12px")]) {
+        if s.banner_on && let Some(v) = f.slide(self, ui, "Banner blur", s.banner_blur, 0.0, 12.0, 1.0, "px", &[(0.0, "0px"), (0.25, "3px"), (1.0, "12px")]) {
             self.set(move |s| s.banner_blur = v);
         }
-        if let Some(v) = f.slide(self, ui, "Banner opacity", s.banner_opacity, 20.0, 100.0, 5.0, "%", &[(0.0, "20%"), (1.0, "100%")]) {
+        if s.banner_on && let Some(v) = f.slide(self, ui, "Banner opacity", s.banner_opacity, 20.0, 100.0, 5.0, "%", &[(0.0, "20%"), (1.0, "100%")]) {
             self.set(move |s| s.banner_opacity = v);
         }
-        if let Some(v) = f.slide(self, ui, "Banner fade", s.banner_fade, 0.0, 200.0, 10.0, "%", &[(0.0, "Top"), (0.5, "Default"), (1.0, "Deep")]) {
+        if s.banner_on && let Some(v) = f.slide(self, ui, "Banner fade", s.banner_fade, 0.0, 200.0, 10.0, "%", &[(0.0, "Top"), (0.5, "Default"), (1.0, "Deep")]) {
             self.set(move |s| s.banner_fade = v);
         }
         let now = if s.bg_media.is_empty() { "Shown behind the whole window".to_string() } else { file(&s.bg_media) };
-        match f.pair(self, ui, "Background media", &now, "Choose file", "Remove") {
+        let back = if s.bg_media.is_empty() { "" } else { "Remove" };
+        match f.pair(self, ui, "Background media", &now, "Choose file", back) {
             Some(0) => self.acts.push(Act::Pick(6)),
             Some(_) => self.set(|s| s.bg_media.clear()),
             None => {}
         }
-        if let Some(v) = f.slide(self, ui, "Opacity", s.bg_opacity, 5.0, 100.0, 5.0, "%", &[(0.0, "5%"), (1.0, "100%")]) {
+        if !s.bg_media.is_empty() && let Some(v) = f.slide(self, ui, "Background opacity", s.bg_opacity, 5.0, 100.0, 5.0, "%", &[(0.0, "5%"), (1.0, "100%")]) {
             self.set(move |s| s.bg_opacity = v);
         }
-        if let Some(v) = f.slide(self, ui, "Blur", s.bg_blur, 0.0, 40.0, 1.0, "px", &[(0.0, "0px"), (0.5, "20px"), (1.0, "40px")]) {
+        if !s.bg_media.is_empty() && let Some(v) = f.slide(self, ui, "Background blur", s.bg_blur, 0.0, 40.0, 1.0, "px", &[(0.0, "0px"), (0.5, "20px"), (1.0, "40px")]) {
             self.set(move |s| s.bg_blur = v);
         }
         if f.toggle(self, ui, "Cover background", "Uses a blurred version of the current cover as the background", s.cover_bg_on) {
             self.set(|s| s.cover_bg_on ^= true);
         }
-        if let Some(v) = f.slide(self, ui, "Cover background brightness", s.cover_bg, 5.0, 100.0, 5.0, "%", &[(0.0, "5%"), (0.4211, "Default"), (1.0, "100%")]) {
+        if s.cover_bg_on && let Some(v) = f.slide(self, ui, "Cover background brightness", s.cover_bg, 5.0, 100.0, 5.0, "%", &[(0.0, "5%"), (0.4211, "Default"), (1.0, "100%")]) {
             self.set(move |s| s.cover_bg = v);
         }
     }
@@ -556,13 +585,13 @@ impl View {
                 c.touch();
             });
         }
-        if f.toggle(self, ui, "Show artists in search", "", s.search_artists) {
+        if f.toggle(self, ui, "Show artists in search", "The best matching artist on top of the results", s.search_artists) {
             self.set(|s| s.search_artists ^= true);
         }
-        if f.toggle(self, ui, "Show My files tab", "", s.show_local) {
+        if f.toggle(self, ui, "Show Library in the sidebar", "Music files from this computer", s.show_local) {
             self.set(|s| s.show_local ^= true);
         }
-        if f.toggle(self, ui, "Allow explicit songs", "", s.explicit) {
+        if f.toggle(self, ui, "Allow explicit songs", "Off: songs marked E are hidden and skipped", s.explicit) {
             self.set(|s| s.explicit ^= true);
         }
         if f.label(self, ui, "Blocked artists & tracks", "Blocked items are hidden from recommendations and auto-skipped") {
@@ -596,7 +625,7 @@ impl View {
             self.set(move |s| s.lyrics_mode = ["word", "line"][i].into());
         }
 
-        let (t, time) = (self.t, self.time as f32);
+        let (t, time) = (self.t, self.flow as f32);
         if f.label(self, ui, "Progress bar style", "How the timeline in the player bar looks") {
             const P: [(&str, &str); 5] = [("wave", "Wave"), ("line", "Line"), ("neon", "Neon"), ("dots", "Dots"), ("pulse", "Pulse")];
             let now = s.progress_style.clone();
@@ -636,7 +665,7 @@ impl View {
                 self.set(move |s| s.progress_style = P[i].0.into());
             }
         }
-        if f.toggle(self, ui, "Always show the knob", "", s.progress_knob) {
+        if f.toggle(self, ui, "Always show the knob", "Off: it shows when the mouse is on the timeline", s.progress_knob) {
             self.set(|s| s.progress_knob ^= true);
         }
         if f.label(self, ui, "Cover shape", "") {
@@ -657,31 +686,32 @@ impl View {
             self.set(|s| s.viz_on ^= true);
         }
         use crate::viz::{COLORS as K, STYLES as V};
-        if let Some(i) = f.choose(self, ui, "Visualizer style", "", &V.map(|v| v.1), V.iter().position(|v| v.0 == s.viz_style).unwrap_or(0)) {
+        let on = s.viz_on;
+        if on && let Some(i) = f.choose(self, ui, "Visualizer style", "", &V.map(|v| v.1), V.iter().position(|v| v.0 == s.viz_style).unwrap_or(0)) {
             self.set(move |s| s.viz_style = V[i].0.into());
         }
-        if let Some(i) = f.choose(self, ui, "Visualizer colors", "", &K.map(|v| v.1), K.iter().position(|v| v.0 == s.viz_colors).unwrap_or(0)) {
+        if on && let Some(i) = f.choose(self, ui, "Visualizer colors", "", &K.map(|v| v.1), K.iter().position(|v| v.0 == s.viz_colors).unwrap_or(0)) {
             self.set(move |s| s.viz_colors = K[i].0.into());
         }
-        if let Some(v) = f.slide(self, ui, "Visualizer height", s.viz_height, 24.0, 120.0, 4.0, "px", &[(0.0, "24px"), (0.4167, "Default"), (1.0, "120px")]) {
+        if on && let Some(v) = f.slide(self, ui, "Visualizer height", s.viz_height, 24.0, 120.0, 4.0, "px", &[(0.0, "24px"), (0.4167, "Default"), (1.0, "120px")]) {
             self.set(move |s| s.viz_height = v);
         }
-        if let Some(v) = f.slide(self, ui, "Number of bars", s.viz_bars, 24.0, 160.0, 8.0, "", &[(0.0, "24"), (0.5294, "Default"), (1.0, "160")]) {
+        if on && let Some(v) = f.slide(self, ui, "Number of bars", s.viz_bars, 24.0, 160.0, 8.0, "", &[(0.0, "24"), (0.5294, "Default"), (1.0, "160")]) {
             self.set(move |s| s.viz_bars = v);
         }
-        if let Some(v) = f.slide(self, ui, "Gap between bars", s.viz_gap, 0.0, 70.0, 5.0, "%", &[(0.0, "None"), (0.357, "Default"), (1.0, "Wide")]) {
+        if on && let Some(v) = f.slide(self, ui, "Gap between bars", s.viz_gap, 0.0, 70.0, 5.0, "%", &[(0.0, "None"), (0.357, "Default"), (1.0, "Wide")]) {
             self.set(move |s| s.viz_gap = v);
         }
-        if let Some(v) = f.slide(self, ui, "Sensitivity", s.viz_sens, 40.0, 200.0, 10.0, "%", &[(0.0, "Calm"), (0.375, "Default"), (1.0, "Wild")]) {
+        if on && let Some(v) = f.slide(self, ui, "Sensitivity", s.viz_sens, 40.0, 200.0, 10.0, "%", &[(0.0, "Calm"), (0.375, "Default"), (1.0, "Wild")]) {
             self.set(move |s| s.viz_sens = v);
         }
         if let Some(v) = f.slide(self, ui, "Smoothness", s.viz_smooth, 0.0, 100.0, 5.0, "%", &[(0.0, "Sharp"), (0.6, "Default"), (1.0, "Soft")]) {
             self.set(move |s| s.viz_smooth = v);
         }
-        if let Some(v) = f.slide(self, ui, "Visualizer opacity", s.viz_opacity, 10.0, 100.0, 5.0, "%", &[(0.0, "10%"), (0.8333, "Default"), (1.0, "100%")]) {
+        if on && let Some(v) = f.slide(self, ui, "Visualizer opacity", s.viz_opacity, 10.0, 100.0, 5.0, "%", &[(0.0, "10%"), (0.8333, "Default"), (1.0, "100%")]) {
             self.set(move |s| s.viz_opacity = v);
         }
-        if f.toggle(self, ui, "Visualizer in full screen", "", s.kara_viz) {
+        if f.toggle(self, ui, "Visualizer in full screen", "Bars along the bottom of the full screen player", s.kara_viz) {
             self.set(|s| s.kara_viz ^= true);
         }
         if f.toggle(self, ui, "Lyrics in full screen", "A click on the cover hides and shows them too", s.full_lyrics) {
@@ -737,7 +767,7 @@ impl View {
         if s.discord && f.action(self, ui, "discord", "Reconnect Discord", "Use this when the status does not show up", "Reconnect") {
             discord::reconnect();
         }
-        if f.toggle(self, ui, "Show artist in Discord status", "Display \"Listening to Artist\" instead of \"Listening to Melodix\"", s.discord_artist) {
+        if s.discord && f.toggle(self, ui, "Show artist in Discord status", "Display \"Listening to Artist\" instead of \"Listening to Melodix\"", s.discord_artist) {
             self.set(|s| s.discord_artist ^= true);
         }
         let fm = &s.lastfm;
@@ -753,9 +783,6 @@ impl View {
                 self.sheet = Some(Sheet::import(svc));
             }
         }
-        if f.service(self, ui, "json", "JSON Playlist", "Import") {
-            self.acts.push(Act::Pick(4));
-        }
     }
 
     fn set_storage(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
@@ -769,7 +796,7 @@ impl View {
             self.ask(Dialog::ClearCache);
         }
         if let Some(v) = f.slide(self, ui, "Cache limit", s.cache_mb, 256.0, 8192.0, 256.0, " MB", &[(0.0, "256 MB"), (1.0, "8 GB")]) {
-            self.set(move |s| s.cache_mb = v);
+            self.core(move |c| c.limit_cache(v));
         }
         let part = stream::TOOLS.load(std::sync::atomic::Ordering::Relaxed);
         let (tools, label) = match (stream::tool("yt-dlp").is_some(), stream::tool("ffmpeg").is_some()) {
@@ -800,7 +827,7 @@ impl View {
         if let Some(i) = f.choose(self, ui, "Download format", "", &["MP3", "M4A", "FLAC", "Opus"], D.iter().position(|d| *d == s.download_format).unwrap_or(0)) {
             self.set(move |s| s.download_format = D[i].into());
         }
-        if f.toggle(self, ui, "Show music from this device", "Automatically add audio files from these folders to Local", s.scan_on) {
+        if f.toggle(self, ui, "Show music from this device", "Add the audio files in these folders to the Library", s.scan_on) {
             self.core(|c| {
                 c.lib.settings.scan_on ^= true;
                 c.touch();
@@ -845,7 +872,7 @@ impl View {
             let on = !s.launch;
             self.acts.push(Act::Launch(on));
         }
-        if f.toggle(self, ui, "Start minimized", "When Melodix opens at startup, wait quietly in the tray", s.start_min) {
+        if s.launch && f.toggle(self, ui, "Start minimized", "When Melodix opens at startup, wait quietly in the tray", s.start_min) {
             self.set(|s| s.start_min ^= true);
         }
         f.title(self, ui, "Window & tray");
@@ -868,27 +895,30 @@ impl View {
         if f.toggle(self, ui, "Check for updates automatically", "Look for a new version shortly after launch and every few hours", s.update_auto) {
             self.set(|s| s.update_auto ^= true);
         }
-        if f.toggle(self, ui, "Download updates in the background", "Have the new version ready, so updating is a single restart", s.update_load) {
+        if s.update_auto && f.toggle(self, ui, "Download updates in the background", "Have the new version ready, so updating is a single restart", s.update_load) {
             self.set(|s| s.update_load ^= true);
         }
-        if f.toggle(self, ui, "Notify me when minimized", "A Windows notification when a new version is out and Melodix is minimized or in the tray", s.update_notify) {
+        if s.update_auto && f.toggle(self, ui, "Notify me when minimized", "A Windows notification when a new version is out and Melodix is minimized or in the tray", s.update_notify) {
             self.set(|s| s.update_notify ^= true);
         }
-        if f.toggle(self, ui, "Show update button on Home", "A small button at the top when a new version is waiting", s.update_home) {
+        if s.update_auto && f.toggle(self, ui, "Show update button on Home", "A small button at the top when a new version is waiting", s.update_home) {
             self.set(|s| s.update_home ^= true);
         }
     }
 
     fn set_advanced(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
         let s = &core.lib.settings;
+        if f.toggle(self, ui, "Performance mode", "For slower computers: no glass, visualizer, blur or moving banners, and 30 frames a second", s.perf) {
+            self.set(|s| s.perf ^= true);
+        }
+        if !s.perf && f.toggle(self, ui, "Reduce motion", "The highlight, sliders and covers change without moving", s.reduce_motion) {
+            self.set(|s| s.reduce_motion ^= true);
+        }
         if f.toggle(self, ui, "Auto-hide timeline timestamps", "Fade out current time and duration on the player bar", s.autohide_time) {
             self.set(|s| s.autohide_time ^= true);
         }
         if let Some(v) = f.slide(self, ui, "Interface opacity", s.ui_alpha, 20.0, 100.0, 5.0, "%", &[(0.0, "Default"), (1.0, "100%")]) {
             self.set(move |s| s.ui_alpha = v);
-        }
-        if f.toggle(self, ui, "Reduce motion", "Stop decorative movement", s.reduce_motion) {
-            self.set(|s| s.reduce_motion ^= true);
         }
         if f.action(self, ui, "refresh", "Reset interface", "Put scale, theme and layout back to how they started", "Reset") {
             self.set(|s| {
@@ -1032,7 +1062,7 @@ impl View {
             }
             p.add(m);
         }
-        let turn = if live { self.time as f32 * 0.9 } else { 0.0 };
+        let turn = if live { self.flow as f32 * 0.9 } else { 0.0 };
         logo_disc(p, "13-blueprint.svg", c, 34.0, turn);
         p.circle_filled(c, 3.5, Color32::from_rgb(14, 15, 19));
         p.circle_stroke(c, 34.0, Stroke::new(1.5, white(0.16)));
@@ -1099,6 +1129,25 @@ impl View {
             p.galley(pos2(c.x, y + 54.0), g, self.t.outline);
         }
     }
+}
+
+// The window in small with the play bar floating or along the edge.
+fn bar_card(p: &Painter, r: Rect, full: bool, on: bool, name: &str, t: &Theme) {
+    let m = rr(r.left() + 14.0, r.top() + 12.0, r.width() - 28.0, 66.0);
+    fill(p, m, 10.0, t.bg);
+    stroke(p, m, 10.0, 1.0, t.veil(0.08));
+    fill(p, rr(m.left() + 7.0, m.top() + 7.0, 12.0, 36.0), 6.0, t.veil(0.1));
+    fill(p, Rect::from_min_max(m.min + vec2(25.0, 7.0), pos2(m.right() - 7.0, m.top() + 43.0)), 6.0, t.veil(0.06));
+    let c = if on { t.primary } else { t.on_var };
+    let b = if full { Rect::from_min_max(pos2(m.left(), m.bottom() - 17.0), m.max) } else { Rect::from_min_max(pos2(m.left() + 7.0, m.bottom() - 20.0), m.max - vec2(7.0, 6.0)) };
+    if full {
+        p.rect_filled(b, CornerRadius { nw: 0, ne: 0, sw: 10, se: 10 }, fade(c, 0.35));
+    } else {
+        fill(p, b, 7.0, fade(c, 0.35));
+    }
+    p.circle_filled(b.center(), 4.0, c);
+    fill(p, rr(b.left() + 8.0, b.center().y - 1.5, 24.0, 3.0), 1.5, fade(c, 0.8));
+    text(p, pos2(r.center().x, r.bottom() - 20.0), Align2::CENTER_CENTER, name, st(13.5, 600, t.on));
 }
 
 fn mini_app(p: &Painter, r: Rect, id: &str, accent: Color32) {

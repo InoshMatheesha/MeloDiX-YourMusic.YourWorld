@@ -286,6 +286,17 @@ pub fn stroke(p: &Painter, r: Rect, round: f32, w: f32, c: Color32) {
     p.rect_stroke(r, cr(round), Stroke::new(w, c), StrokeKind::Inside);
 }
 
+static LITE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// Performance mode: no glass and no wide shadows.
+pub fn set_lite(on: bool) {
+    LITE.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn lite() -> bool {
+    LITE.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 // Like a CSS box-shadow: blurred, moved, and left out where the box itself is.
 pub fn shadow(p: &Painter, r: Rect, round: f32, dy: f32, blur: f32, spread: f32, c: Color32) {
     blur_box(p, r, round, dy, blur, spread, c, true);
@@ -298,7 +309,7 @@ pub fn shadow_solid(p: &Painter, r: Rect, round: f32, dy: f32, blur: f32, spread
 
 fn blur_box(p: &Painter, r: Rect, round: f32, dy: f32, blur: f32, spread: f32, c: Color32, hole: bool) {
     let inner = r.expand(spread);
-    if c.a() == 0 || blur <= 0.0 || inner.width() <= 0.0 || inner.height() <= 0.0 {
+    if c.a() == 0 || blur <= 0.0 || (blur > 16.0 && lite()) || inner.width() <= 0.0 || inner.height() <= 0.0 {
         return;
     }
     let pad = blur * 1.4;
@@ -452,27 +463,6 @@ pub fn circle_in(p: &Painter, r: Rect, round: f32, c: Pos2, rad: f32, col: Color
         }
     }
     p.add(m);
-}
-
-// The glossy highlight that marks the active item.
-pub fn pill(p: &Painter, r: Rect, t: &Theme) {
-    let k = r.height() / 2.0;
-    shadow(p, r, k, 5.0, 14.0, -4.0, fade(mix(t.primary, Color32::BLACK, 0.2), 0.55));
-    vgrad(p, r, k, &[(0.0, mix(t.primary, Color32::WHITE, 0.14)), (1.0, t.primary)]);
-    vgrad(p, r, k, &[(0.0, Color32::TRANSPARENT), (0.78, Color32::TRANSPARENT), (1.0, black(0.13))]);
-    radial(p, r, k, vec2(0.28, 0.1), vec2(1.2, 0.95), 0.5, white(0.3));
-    rim(p, r, k, white(0.42));
-    stroke(p, r, k, 1.0, white(0.14));
-}
-
-// A clear version of the same highlight.
-pub fn pill_clear(p: &Painter, r: Rect, t: &Theme) {
-    let k = r.height() / 2.0;
-    shadow(p, r, k, 4.0, 12.0, -6.0, black(0.5));
-    vgrad(p, r, k, &[(0.0, t.veil(0.15)), (1.0, t.veil(0.06))]);
-    radial(p, r, k, vec2(0.28, 0.1), vec2(1.2, 0.95), 0.5, t.veil(0.2));
-    rim(p, r, k, t.veil(0.3));
-    stroke(p, r, k, 1.0, t.veil(0.1));
 }
 
 // Bright line along the top edge only.

@@ -27,6 +27,8 @@ pub struct App {
     light_at: f64,
     hidden: bool,
     quit: bool,
+    // Start of the last frame, for the limit in performance mode.
+    drawn: Instant,
     // When to look for a new version next.
     look_at: Instant,
     // The typeface in use, and whether SF Pro is on its way.
@@ -36,6 +38,8 @@ pub struct App {
     before: Option<([i32; 4], bool)>,
     #[cfg(feature = "tour")]
     tour: crate::tour::Tour,
+    #[cfg(feature = "tour")]
+    audit: crate::audit::Audit,
 }
 
 impl App {
@@ -73,12 +77,15 @@ impl App {
             light_at: 0.0,
             hidden,
             quit: false,
+            drawn: Instant::now(),
             look_at: Instant::now() + Duration::from_secs(5),
             before: None,
             font,
             font_job: None,
             #[cfg(feature = "tour")]
             tour: Default::default(),
+            #[cfg(feature = "tour")]
+            audit: Default::default(),
         }
     }
 
@@ -399,7 +406,7 @@ impl App {
         if k(none, Key::F) && c.current().is_some() && !v.mini {
             v.full ^= true;
         }
-        if k(none, Key::Escape) {
+        if v.carry.is_none() && k(none, Key::Escape) {
             if v.track_menu.is_some() {
                 v.track_menu = None;
             } else if v.menu.is_some() {
@@ -510,6 +517,16 @@ impl App {
     fn bands(&mut self, ctx: &Context) {
         let v = &mut self.view;
         let live = self.core.playing && self.core.eng.loaded();
+        if v.lite {
+            // No analysis: small bars stand still and only the words ask for frames.
+            v.bands = std::array::from_fn(|i| if live { 0.4 + 0.25 * (i as f32 * 1.7).sin() } else { 0.0 });
+            let s = &self.core.lib.settings;
+            let words = self.core.lyrics.synced && (v.full && s.full_lyrics || !v.full && s.right_panel && s.panel_lyrics);
+            if live && words {
+                ctx.request_repaint_after(Duration::from_millis(33));
+            }
+            return;
+        }
         let raw = if live { v.spec.bands(&self.core.eng.samples(4096), self.core.eng.rate(), v.dt) } else { [0.0; 96] };
         let smooth = self.core.lib.settings.viz_smooth / 100.0;
         let f = v.dt * 60.0;
@@ -582,10 +599,22 @@ impl eframe::App for App {
             ctx.set_zoom_factor(zoom);
         }
         gfx::set_font_scale(s.font_scale / 100.0);
+        gfx::set_lite(s.perf);
+        self.view.lite = s.perf;
+        self.view.calm = s.perf || s.reduce_motion;
+        // Performance mode draws at most 30 frames a second.
+        if s.perf {
+            let left = Duration::from_millis(32).saturating_sub(self.drawn.elapsed());
+            std::thread::sleep(left);
+            self.drawn = Instant::now();
+        }
         gfx::pump_pics(&ctx);
         self.looks(&ctx);
         self.view.dt = ctx.input(|i| i.stable_dt).min(0.05);
         self.view.time = ctx.input(|i| i.time);
+        if !self.view.calm {
+            self.view.flow += self.view.dt as f64;
+        }
         self.theme(&ctx);
         self.bands(&ctx);
         #[cfg(feature = "tour")]
@@ -593,6 +622,9 @@ impl eframe::App for App {
             let mut t = std::mem::take(&mut self.tour);
             t.step(&ctx, &mut self.core, &mut self.view);
             self.tour = t;
+            let mut a = std::mem::take(&mut self.audit);
+            a.step(&ctx, &mut self.core, &mut self.view);
+            self.audit = a;
         }
         self.keys(&ctx);
         self.edges(&ctx);

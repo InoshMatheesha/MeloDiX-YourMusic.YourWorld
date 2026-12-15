@@ -88,6 +88,10 @@ pub fn show(ctx: &Context, place: &'static str, path: &str, blur: f32) -> Option
             }
         }
         for p in [&mut s.next, &mut s.now].into_iter().flatten() {
+            // Performance mode keeps the first picture and lets the decoder sleep.
+            if p.tex.is_some() && crate::gfx::lite() {
+                continue;
+            }
             p.sh.seen.store(millis(), Relaxed);
             // It went to sleep while the window was away.
             if p.sh.over.load(Relaxed) && p.sh.stop.load(Relaxed) {

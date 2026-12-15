@@ -3,6 +3,7 @@ use crate::dsp::N_BANDS;
 use crate::gfx::*;
 use crate::glass;
 use crate::kit::*;
+use crate::liquid::*;
 use crate::model::*;
 use crate::player::*;
 use crate::shell::*;
@@ -42,15 +43,19 @@ impl View {
             }
             let area = Rect::from_min_max(pos2(r.left() + 8.0, r.top() + 68.0), pos2(r.right() - 8.0, r.bottom() - 12.0));
             self.scrolled(ui, area, area, "drawer", Some(r.right() - 6.0), |v, ui, y| {
-                for (i, pl) in lists.iter().enumerate() {
-                    let b = rr(area.left(), y + i as f32 * 60.0, area.width(), 56.0);
-                    if !b.intersects(area) {
+                let l = Rail { key: "drawer", scroll: "drawer", n: lists.len(), step: 60.0, top: y, lock: 0, clip: area };
+                for i in v.rows_of(&l) {
+                    let pl = &lists[i];
+                    let b = rr(area.left(), v.row_y(&l, i), area.width(), 56.0);
+                    if !b.intersects(area) && v.lifted("drawer") != Some(i) {
                         continue;
                     }
                     let on = v.page == Page::Playlist(pl.id.clone());
-                    let x = hit(ui, b, ("dr", i));
-                    let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered(), 0.15);
+                    let x = ui.interact(b, ui.scope_id().with(("dr", i)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
+                    v.row_grab(ui, &l, i, &x, || pl.id.clone());
+                    let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered() && !v.carrying(), 0.15);
                     let p = ui.painter().clone();
+                    v.lift_back(&p, b, 18.0, v.row_lift(&l, i));
                     fill(&p, b, 18.0, if on { fade(v.t.primary, 0.16) } else { v.t.veil(0.06 * h) });
                     v.collage(&p, rr(b.left() + 8.0, b.top() + 7.0, 42.0, 42.0), 10.0, &pl.tracks[..pl.tracks.len().min(1)], "");
                     text_dots(&p, pos2(b.left() + 62.0, b.top() + 9.0), b.width() - 76.0, &pl.name, st(15.4, 500, if on { v.t.primary } else { v.t.on }));
@@ -59,6 +64,9 @@ impl View {
                         v.drawer = false;
                         v.acts.push(Act::Open(Page::Playlist(pl.id.clone())));
                     }
+                }
+                if let Some((a, b)) = v.rows_settle(ui, &l, |i| lists[i].id.clone()) {
+                    v.core(move |c| c.move_list(a, b));
                 }
                 lists.len() as f32 * 60.0
             });
@@ -153,23 +161,25 @@ impl View {
         let l = &core.lib;
         let first = l.queue_pos + 1;
         let clip = ui.clip_rect();
-        let drag = self.drag_row;
-        for i in 0..n {
+        let rail = Rail { key: "mq", scroll: "mq", n, step: 54.0, top: at.y, lock: 0, clip };
+        if let Some((y, k)) = self.row_gap(ui, &rail) {
+            fill(ui.painter(), rr(at.x, y, 342.0, 54.0), 14.0, fade(self.t.primary, 0.08 * k));
+        }
+        for i in self.rows_of(&rail) {
             let t = &l.queue[first + i];
-            let held = drag.is_some_and(|d| d.0 == i);
-            let y = at.y + i as f32 * 54.0 + self.parted(i, n, 54.0);
-            let r = rr(at.x, y, 342.0, 54.0);
-            if !r.intersects(clip) && !held {
+            let r = rr(at.x, self.row_y(&rail, i), 342.0, 54.0);
+            let up = self.row_lift(&rail, i);
+            if !r.intersects(clip) && up == 0.0 {
                 continue;
             }
             let x = ui.interact(r, ui.scope_id().with(("mq", i)), Sense::click_and_drag());
-            let hov = ui.rect_contains_pointer(r) && over(ui, r);
+            self.row_grab(ui, &rail, i, &x, || t.key());
+            let hov = ui.rect_contains_pointer(r) && over(ui, r) && !self.carrying();
             let h = ui.ctx().animate_bool_with_time(x.id.with("h"), hov, 0.14);
             let p = ui.painter().clone();
-            fill(&p, r, 14.0, if held { fade(self.t.highest, 0.9) } else { self.t.veil(0.07 * h) });
-            for k in 0..6 {
-                p.circle_filled(pos2(r.left() + 8.0 + (k % 2) as f32 * 5.0, r.center().y - 5.0 + (k / 2) as f32 * 5.0), 1.3, fade(self.t.on_var, 0.7 * h));
-            }
+            self.lift_back(&p, r, 14.0, up);
+            fill(&p, r, 14.0, self.t.veil(0.07 * h));
+            self.grip(&p, pos2(r.left() + 11.0, r.center().y), 0.7 * h.max(up));
             let art = rr(r.left() + 28.0, r.top() + 6.0, 42.0, 42.0);
             cover(&p, &t.thumbnail, art, 10.0, &self.t);
             fill(&p, art, 10.0, black(0.45 * h));
@@ -179,51 +189,31 @@ impl View {
             if t.duration > 0.0 {
                 text(&p, pos2(r.right() - 8.0, r.center().y), Align2::RIGHT_CENTER, &clock(t.duration), st(12.0, 400, fade(self.t.on_var, 1.0 - h)));
             }
-            if hov && !held {
+            if hov {
                 let b = rr(r.right() - 36.0, r.top() + 13.0, 28.0, 28.0);
                 if self.round(ui, b, ("mq-del", i), "close", 12.0, fade(self.t.on, 0.07), self.t.on_var).clicked() {
                     self.core(move |c| c.remove_at(first + i));
                     continue;
                 }
             }
-            self.drag_queue(&x, i, first, n, 54.0);
             if x.secondary_clicked() {
                 self.open_track_menu(ui.ctx().pointer_interact_pos().unwrap_or(r.center()), t, From::Queue(first + i));
             } else if x.clicked() {
                 self.core(move |c| c.jump(first + i));
             }
         }
+        if let Some((a, b)) = self.rows_settle(ui, &rail, |i| l.queue[first + i].key()) {
+            self.core(move |c| c.move_item(first + a, first + b));
+        }
         n as f32 * 54.0 + 6.0
     }
 
-    // How far a row moves while one of them is dragged past it.
-    fn parted(&self, i: usize, n: usize, step: f32) -> f32 {
-        let Some((from, dy)) = self.drag_row else { return 0.0 };
-        let to = (from as f32 + (dy / step).round()).clamp(0.0, n as f32 - 1.0) as usize;
-        match i {
-            _ if i == from => dy,
-            _ if i > from && i <= to => -step,
-            _ if i < from && i >= to => step,
-            _ => 0.0,
-        }
-    }
-
-    fn drag_queue(&mut self, x: &Response, i: usize, first: usize, n: usize, step: f32) {
-        if x.drag_started() {
-            self.drag_row = Some((i, 0.0));
-        }
-        if x.dragged()
-            && let Some(d) = &mut self.drag_row
-        {
-            d.1 += x.drag_delta().y;
-        }
-        if x.drag_stopped()
-            && let Some((from, dy)) = self.drag_row.take()
-        {
-            let to = (from as f32 + (dy / step).round()).clamp(0.0, n as f32 - 1.0) as usize;
-            if to != from {
-                self.core(move |c| c.move_item(first + from, first + to));
-            }
+    // The card under a row that is in the hand.
+    fn lift_back(&self, p: &Painter, r: Rect, round: f32, k: f32) {
+        if k > 0.0 {
+            shadow(p, r, round, 10.0 * k, 26.0, -4.0, black(0.5 * k));
+            fill(p, r, round, fade(mix(self.t.highest, self.t.primary, 0.1), k));
+            stroke(p, r, round, 1.0, fade(self.t.primary, 0.4 * k));
         }
     }
 
@@ -253,18 +243,15 @@ impl View {
             if self.round(ui, rr(r.right() - 54.0, r.top() + 14.0, 40.0, 40.0), "au-x", "close", 15.0, Color32::TRANSPARENT, self.t.on_var).clicked() {
                 self.popup = Float::None;
             }
-            for (i, (name, ic)) in [("Enhancer", "headphones"), ("Speed & Pitch", "gauge"), ("Audio FX", "wave"), ("Equalizer", "sliders"), ("Sleep", "moon")].into_iter().enumerate() {
-                let b = rr(r.left() + 16.0, r.top() + 68.0 + i as f32 * 46.0, 155.5, 44.0);
-                let on = self.audio_tab == i;
+            let tab = |i: usize| rr(r.left() + 16.0, r.top() + 68.0 + i as f32 * 46.0, 155.5, 44.0);
+            let drop = self.water(ui, "audio", Some((self.audio_tab, tab(self.audio_tab.min(4)))), tab(0).union(tab(4)), Water::Tint);
+            for (i, (name, ic)) in [("Enhancer", "headphones"), ("Tempo & Pitch", "gauge"), ("Audio FX", "wave"), ("Equalizer", "sliders"), ("Sleep", "moon")].into_iter().enumerate() {
+                let b = tab(i);
                 let x = hit(ui, b, ("au", i));
                 let hv = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered(), 0.15);
-                if on {
-                    shadow(&p, b, 22.0, 4.0, 14.0, -2.0, fade(self.t.primary, 0.35));
-                    pill(&p, b, &self.t);
-                } else {
-                    fill(&p, b, 22.0, self.t.veil(0.06 * hv));
-                }
-                let c = if on { self.t.on_primary } else { mix(self.t.on_var, self.t.on, hv) };
+                let wet = drop.over(b);
+                fill(&p, b, 22.0, self.t.veil(0.06 * hv * (1.0 - wet)));
+                let c = mix(mix(self.t.on_var, self.t.on, hv), self.t.primary, wet);
                 icon(&p, ic, pos2(b.left() + 25.0, b.center().y), 18.0, c);
                 text(&p, pos2(b.left() + 44.0, b.center().y), Align2::LEFT_CENTER, name, st(15.4375, 500, c));
                 if x.clicked() {
@@ -298,13 +285,31 @@ impl View {
         }
     }
 
-    // Name, value and a slider below; answers with the new value.
-    fn au_slide(&self, ui: &Ui, at: Pos2, w: f32, name: &str, show: String, v: f32, lo: f32, hi: f32, step: f32) -> Option<f32> {
-        text(ui.painter(), pos2(at.x, at.y + 9.5), Align2::LEFT_CENTER, name, st(15.4375, 500, self.t.on));
-        text(ui.painter(), pos2(at.x + w, at.y + 9.5), Align2::RIGHT_CENTER, &show, st(15.4375, 500, self.t.on));
-        let k = self.slider(ui, rr(at.x, at.y + 25.0, w, 28.0), ("au-s", name), (v - lo) / (hi - lo))?;
-        let n = ((lo + k * (hi - lo)) / step).round() * step;
-        (n != v).then_some(n)
+    // Name, value and a slider below; answers with the new value. `rest` is where it does nothing.
+    fn au_slide(&self, ui: &Ui, at: Pos2, w: f32, name: &str, show: String, v: f32, (lo, hi, step): (f32, f32, f32), rest: f32) -> Option<f32> {
+        let p = ui.painter();
+        text(p, pos2(at.x, at.y + 9.5), Align2::LEFT_CENTER, name, st(15.4375, 500, self.t.on));
+        self.value(p, pos2(at.x + w, at.y + 9.5), &show, v != rest, self.held(ui, ("au-s", name)));
+        let k = |v: f32| (v - lo) / (hi - lo);
+        let o = Slide { mid: (rest > lo).then(|| k(rest)), show: &show, rest: Some(k(rest)), ..Default::default() };
+        let got = self.slider(ui, rr(at.x, at.y + 23.0, w, 28.0), ("au-s", name), k(v), &o)?;
+        let n = ((lo + got * (hi - lo)) / step).round() * step;
+        ((n - v).abs() > step * 0.1).then_some(n)
+    }
+
+    // The current value at the right, in the accent color once it was changed.
+    pub fn value(&self, p: &Painter, right: Pos2, s: &str, strong: bool, gone: f32) {
+        if gone > 0.98 {
+            return;
+        }
+        let mut p = p.clone();
+        p.multiply_opacity(1.0 - gone);
+        let p = &p;
+        let c = if strong { self.t.primary } else { self.t.on_var };
+        let w = line(p, s, &st(13.5, 600, c)).size().x + 18.0;
+        let r = Rect::from_min_size(pos2(right.x - w, right.y - 12.0), vec2(w, 24.0));
+        fill(p, r, 12.0, if strong { fade(self.t.primary, 0.14) } else { self.t.veil(0.06) });
+        text(p, r.center(), Align2::CENTER_CENTER, s, st(13.5, 600, c));
     }
 
     fn au_enhance(&mut self, ui: &Ui, core: &Core, at: Pos2) -> f32 {
@@ -330,7 +335,7 @@ impl View {
             for (i, (name, v)) in [("Vocal Clarity", s.hq_vocal), ("High-End Air", s.hq_air), ("Bass Depth", s.hq_bass)].into_iter().enumerate() {
                 let c = rr(x, y, w, 76.0);
                 fill(ui.painter(), c, 16.0, fade(self.t.high, 0.35));
-                if let Some(v) = self.au_slide(ui, pos2(x + 12.0, y + 10.0), w - 24.0, name, format!("{v:.0}%"), v, -50.0, 50.0, 1.0) {
+                if let Some(v) = self.au_slide(ui, pos2(x + 12.0, y + 10.0), w - 24.0, name, format!("{v:+.0}%"), v, (-50.0, 50.0, 1.0), 0.0) {
                     self.sound(move |s| *[&mut s.hq_vocal, &mut s.hq_air, &mut s.hq_bass][i] = v);
                 }
                 y += 85.0;
@@ -349,26 +354,30 @@ impl View {
     fn au_speed(&mut self, ui: &Ui, core: &Core, at: Pos2) -> f32 {
         let s = &core.lib.sound;
         let (x, w) = (at.x + 16.0, 276.5);
-        let y = at.y + 12.0;
-        if let Some(v) = self.au_slide(ui, pos2(x, y), w, "Speed", format!("{:.2}x", s.speed), s.speed, 0.5, 2.0, 0.05) {
-            self.sound(move |s| s.speed = v);
+        let mut y = at.y + 12.0;
+        let x2 = |v: f32| format!("{v:.2}x");
+        let rows = [
+            ("Speed", "Tempo and pitch together, like a record", s.speed_pitch, x2(s.speed_pitch), (0.5, 2.0, 0.05), 1.0),
+            ("Tempo", "Faster or slower, the pitch stays", s.speed, x2(s.speed), (0.5, 2.0, 0.01), 1.0),
+            ("Pitch", "Higher or lower, the tempo stays", s.pitch, format!("{:+.0} st", s.pitch), (-12.0, 12.0, 1.0), 0.0),
+            ("Volume gain", "", s.gain, format!("{:.0}%", s.gain * 100.0), (0.0, 2.0, 0.05), 1.0),
+        ];
+        for (i, (name, hint, v, show, range, rest)) in rows.into_iter().enumerate() {
+            if let Some(v) = self.au_slide(ui, pos2(x, y), w, name, show, v, range, rest) {
+                self.sound(move |s| *[&mut s.speed_pitch, &mut s.speed, &mut s.pitch, &mut s.gain][i] = v);
+            }
+            if !hint.is_empty() {
+                text(ui.painter(), pos2(x, y + 62.0), Align2::LEFT_CENTER, hint, st(13.0625, 400, self.t.outline));
+            }
+            y += 92.0;
         }
-        if let Some(v) = self.au_slide(ui, pos2(x, y + 75.0), w, "Speed (pitch)", format!("{:.2}x", s.speed_pitch), s.speed_pitch, 0.5, 2.0, 0.05) {
-            self.sound(move |s| s.speed_pitch = v);
-        }
-        if let Some(v) = self.au_slide(ui, pos2(x, y + 150.0), w, "Pitch", format!("{:+.0} st", s.pitch), s.pitch, -12.0, 12.0, 1.0) {
-            self.sound(move |s| s.pitch = v);
-        }
-        if let Some(v) = self.au_slide(ui, pos2(x, y + 225.0), w, "Volume gain", format!("{:.0}%", s.gain * 100.0), s.gain, 0.0, 2.0, 0.05) {
-            self.sound(move |s| s.gain = v);
-        }
-        300.0
+        y - at.y
     }
 
     fn au_fx(&mut self, ui: &Ui, core: &Core, at: Pos2) -> f32 {
         let s = &core.lib.sound;
         for (i, (name, v)) in [("Reverb", s.reverb), ("Distortion", s.distortion), ("Echo", s.echo)].into_iter().enumerate() {
-            if let Some(v) = self.au_slide(ui, pos2(at.x + 16.0, at.y + 12.0 + i as f32 * 75.0), 276.5, name, format!("{v:.0}%"), v, 0.0, 100.0, 1.0) {
+            if let Some(v) = self.au_slide(ui, pos2(at.x + 16.0, at.y + 12.0 + i as f32 * 75.0), 276.5, name, format!("{v:.0}%"), v, (0.0, 100.0, 1.0), 0.0) {
                 self.sound(move |s| *[&mut s.reverb, &mut s.distortion, &mut s.echo][i] = v);
             }
         }
@@ -382,7 +391,7 @@ impl View {
             let y = at.y + 28.0 + i as f32 * 54.0;
             text(ui.painter(), pos2(x + 16.0, y), Align2::LEFT_CENTER, name, st(15.4375, 500, self.t.on_var));
             let v = s.eq[i];
-            if let Some(k) = self.slider(ui, rr(x + 72.0, y - 14.0, 152.5, 28.0), ("eq3", i), (v + 12.0) / 24.0) {
+            if let Some(k) = self.slider(ui, rr(x + 72.0, y - 14.0, 152.5, 28.0), ("eq3", i), (v + 12.0) / 24.0, &Slide { mid: Some(0.5), rest: Some(0.5), ..Default::default() }) {
                 let n = (k * 24.0 - 12.0).round();
                 if n != v {
                     self.sound(move |s| s.eq[i] = n);
@@ -401,6 +410,10 @@ impl View {
             text(ui.painter(), pos2(x + 23.0, top + yy), Align2::RIGHT_CENTER, s, st(13.0625, 400, self.t.on_var));
             ui.painter().hline(x + 35.5..=x + 308.5, top + yy, Stroke::new(1.0, fade(self.t.line, 0.5)));
         }
+        // One curve through all bands shows the shape of the sound.
+        let at10 = |i: usize| pos2(x + 46.5 + i as f32 * 27.9, egui::lerp(top + 166.0..=top + 14.0, (s.bands[i] + 12.0) / 24.0));
+        let ends: Vec<Pos2> = (0..10).map(at10).collect();
+        ui.painter().add(epaint::PathShape::line(crate::viz::curve(&ends), Stroke::new(1.6, fade(self.t.primary, 0.45))));
         for (i, f) in ["32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"].into_iter().enumerate() {
             let cx = x + 46.5 + i as f32 * 27.9;
             let b = rr(cx - 12.0, top, 24.0, 180.0);
@@ -420,9 +433,17 @@ impl View {
             let (y0, y1) = (top + 14.0, top + 166.0);
             let yv = egui::lerp(y1..=y0, (v + 12.0) / 24.0);
             let mid = (y0 + y1) / 2.0;
+            let hot = ui.ctx().animate_bool_with_time(q.id.with("h"), q.hovered() || q.dragged(), 0.15);
             fill(p, Rect::from_min_max(pos2(cx - 2.0, y0), pos2(cx + 2.0, y1)), 2.0, self.t.track());
             fill(p, Rect::from_min_max(pos2(cx - 2.0, yv.min(mid)), pos2(cx + 2.0, yv.max(mid))), 2.0, self.t.primary);
-            fill(p, Rect::from_center_size(pos2(cx, yv), vec2(if q.hovered() || q.dragged() { 20.0 } else { 16.0 }, 5.0)), 2.5, self.t.primary);
+            p.circle_filled(pos2(cx, yv), 7.0 + 6.0 * hot, fade(self.t.primary, 0.16 * hot));
+            p.circle_filled(pos2(cx, yv), 7.0, self.t.primary);
+            p.circle_filled(pos2(cx, yv), 2.4, self.t.on_primary);
+            if hot > 0.5 {
+                let b = rr(cx - 22.0, yv - 34.0, 44.0, 22.0);
+                fill(p, b, 11.0, self.t.primary);
+                text(p, b.center(), Align2::CENTER_CENTER, &format!("{v:+.0}"), st(12.0, 700, self.t.on_primary));
+            }
             text(p, pos2(cx, top + 192.5), Align2::CENTER_CENTER, f, st(13.0625, 400, self.t.on_var));
         }
         448.0
@@ -826,27 +847,29 @@ impl View {
         }
         let pad = ((area.height() - n as f32 * step) / 2.0).max(0.0);
         self.scrolled(ui, area, area, "fq", None, |v, ui, top| {
-            let drag = v.drag_row;
-            let mut seen = 0;
-            for i in 0..n {
+            let rail = Rail { key: "fq", scroll: "fq", n, step, top: top + pad, lock: 0, clip: area };
+            // Rows come out one after the other, counted from the first one in view.
+            let seen0 = ((area.top() - top - pad) / step).floor().max(0.0);
+            for i in v.rows_of(&rail) {
                 let t = &l.queue[first + i];
-                let held = drag.is_some_and(|d| d.0 == i);
-                let y = top + pad + i as f32 * step + v.parted(i, n, step);
+                let up = v.row_lift(&rail, i);
+                let held = up > 0.0;
+                let y = v.row_y(&rail, i);
                 let cy = y + step / 2.0;
                 if (cy < area.top() - step || cy > area.bottom() + step) && !held {
                     continue;
                 }
                 // Each one slides out from behind the cover a moment after the one before.
-                let go = smooth((k * 1.8 - seen as f32 * 0.09).clamp(0.0, 1.0));
-                seen += 1;
+                let go = smooth((k * 1.8 - (i as f32 - seen0).max(0.0) * 0.09).clamp(0.0, 1.0));
                 let x = arc(cy) - 150.0 * (1.0 - go);
                 let r = Rect::from_min_max(pos2(x, y + 3.0), pos2((x + 680.0).min(area.right()), y + step - 3.0));
                 let a = go * soft(cy) * (1.0 - 0.25 * ((cy - mid).abs() / area.height() * 2.0).min(1.0));
                 let q = ui.interact(r.intersect(area), ui.scope_id().with(("fq", i)), Sense::click_and_drag());
-                let hov = ui.rect_contains_pointer(r) && over(ui, r) && (drag.is_none() || held);
+                v.row_grab(ui, &rail, i, &q, || t.key());
+                let hov = ui.rect_contains_pointer(r) && over(ui, r) && !v.carrying();
                 let lit = ui.ctx().animate_bool_with_time(q.id.with("h"), hov, 0.16);
                 let mut p = ui.painter().clone();
-                p.multiply_opacity(egui::lerp(a..=go, lit));
+                p.multiply_opacity(egui::lerp(a..=go, lit.max(up)));
                 let node = pos2(arc(cy) - 22.0, cy);
                 if i == 0 {
                     let beat = v.bands[6].clamp(0.0, 1.0);
@@ -855,7 +878,9 @@ impl View {
                 } else {
                     p.circle_filled(node, 3.0 + 2.0 * lit, white(0.55 + 0.45 * lit));
                 }
-                fill(&p, r, 18.0, white(if held { 0.2 } else { 0.1 * lit }));
+                shadow(&p, r, 18.0, 10.0, 30.0, -4.0, black(0.5 * up));
+                fill(&p, r, 18.0, fade(mix(Color32::from_rgb(38, 40, 50), v.t.primary, 0.14), up));
+                fill(&p, r, 18.0, white(0.1 * lit));
                 let art = rr(r.left() + 7.0, cy - 27.0, 54.0, 54.0);
                 cover(&p, &t.thumbnail, art, 13.0, &v.t);
                 fill(&p, art, 13.0, black(0.45 * lit));
@@ -873,12 +898,14 @@ impl View {
                         continue;
                     }
                 }
-                v.drag_queue(&q, i, first, n, step);
                 if q.secondary_clicked() {
                     v.open_track_menu(ui.ctx().pointer_interact_pos().unwrap_or(r.center()), t, From::Queue(first + i));
                 } else if q.clicked() {
                     v.core(move |c| c.jump(first + i));
                 }
+            }
+            if let Some((a, b)) = v.rows_settle(ui, &rail, |i| l.queue[first + i].key()) {
+                v.core(move |c| c.move_item(first + a, first + b));
             }
             n as f32 * step
         });
@@ -913,7 +940,7 @@ impl View {
             p.rect_filled(all, 0.0, fade(Color32::from_rgb(13, 13, 18), k));
             if let Some((id, a, _)) = pic(ctx, &t.thumbnail, Look::Ambient) {
                 // Slow drift keeps the background alive.
-                let d = if core.lib.settings.reduce_motion { 0.0 } else { self.time as f32 };
+                let d = self.flow as f32;
                 let o = vec2((d * 0.05).sin(), (d * 0.037).cos()) * 60.0;
                 tex(&p, id, all.expand(90.0).translate(o), 0.0, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), white(a * k));
             }
@@ -1015,7 +1042,7 @@ impl View {
                 self.popup = if queue { Float::None } else { Float::Queue };
             }
 
-            if s.kara_viz && (ks < 0.5 || s.kara_viz_lyrics) {
+            if s.kara_viz && !s.perf {
                 self.white_bars(&p, rr(w / 2.0 - 372.0 * (w / 1483.0).min(1.0), h - 81.0, 744.0 * (w / 1483.0).min(1.0), 81.0));
             }
             // The close button shows while the mouse moves.
@@ -1085,7 +1112,7 @@ impl View {
         if x.double_clicked() {
             self.acts.push(Act::Mini);
         }
-        mark(&p, rr(12.0, 6.0, 16.0, 16.0), (self.time * 0.12) as f32);
+        mark(&p, rr(12.0, 6.0, 16.0, 16.0), (self.flow * 0.12) as f32);
         text(&p, pos2(34.0, 14.0), Align2::LEFT_CENTER, "Melodix", st(12.0, 700, fade(self.t.on, 0.9)));
         let lyr = h >= 240.0;
         let none = Color32::TRANSPARENT;

@@ -105,7 +105,7 @@ any external tools.
 
 - **10-band equalizer** - 32 Hz to 16 kHz, plus quick Low, Mid and High controls.
 - **High Quality mode** - a mastering chain with **Bass Depth**, **Vocal Clarity**, **High-End Air**, saturation and a limiter.
-- **Effects** - Reverb, Echo, Distortion, and independent **Speed** and **Pitch** control.
+- **Effects** - Reverb, Echo, Distortion. **Speed** moves tempo and pitch together, like a record; **Tempo** and **Pitch** move one each.
 - **Volume normalization** - even out loudness across tracks, with its own limiter.
 - **Crossfade** - every song plays to its very end; over its last seconds the next one fades in (6 s by default).
 - **Volume gain** - push past 100% when a track is mastered quietly.
@@ -124,10 +124,11 @@ you change:
 - **Banners** - per-track banners with blur, fade, fit, opacity and custom effects; use images, GIFs or video, also behind the whole window.
 - **Covers** - seven cover shapes (circle, square, clover and cookies) for the bottom bar, Now Playing and karaoke.
 - **Settings** - grouped into *Personalize*, *Listening*, *Connections* and *System*, with a search box that finds any option.
-- **Layout** - collapse the sidebar, move the search bar, show or hide the song panel, and pick a glass, solid or clear sidebar.
+- **Layout** - collapse the sidebar, move the search bar, show or hide the song panel, and pick a glass, solid or clear sidebar, and a floating or full width player bar. Drag songs and playlists to reorder them.
 - **Typography & scale** - interface font, icon pack, font scale and overall UI scale.
 - **Progress bar** - wave, line, neon, dots or pulse, with or without a knob.
 - **Accessibility** - reduce motion, high contrast text and interface opacity.
+- **Performance mode** - for older PCs: turns off the visualizer, blur and moving backgrounds and draws at most 30 frames a second.
 - **120 interface languages** - the interface translates itself. Right-to-left languages are not supported yet.
 
 ---

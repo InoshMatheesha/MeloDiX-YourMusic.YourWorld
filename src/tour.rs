@@ -19,13 +19,21 @@ pub struct Tour {
 // Clicks waiting to be fed to the app as if a mouse made them.
 pub static CLICKS: Mutex<Vec<Event>> = Mutex::new(vec![]);
 
-fn click(x: f32, y: f32) {
+pub fn click(x: f32, y: f32) {
     let pos = pos2(x, y);
     let b = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
     // Taken from the end, one each frame.
     let mut l = CLICKS.lock().unwrap();
     l.extend([b(false), b(true)]);
     l.extend((0..40).map(|i| Event::PointerMoved(pos + vec2((i % 2) as f32, 0.0))));
+}
+
+// Presses and keeps the button down.
+fn hold(x: f32, y: f32) {
+    let pos = pos2(x, y);
+    let mut l = CLICKS.lock().unwrap();
+    l.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    l.extend((0..70).map(|i| Event::PointerMoved(pos + vec2((i % 2) as f32, 0.0))));
 }
 
 type Step = (&'static str, f64, fn(&mut Core, &mut View));
@@ -113,7 +121,28 @@ const STEPS: &[Step] = &[
     ("set6", 0.8, |_, v| v.set_tab = 6),
     ("set7", 0.8, |_, v| v.set_tab = 7),
     ("set8", 0.8, |_, v| v.set_tab = 8),
+    ("set_drop", 0.1, |_, v| v.set_tab = 1),
+    ("set_drop2", 0.5, |_, _| {}),
+    ("audio_tempo", 1.2, |_, v| {
+        v.page = Page::Settings;
+        v.popup = Float::Audio;
+        v.audio_tab = 1;
+    }),
+    ("slider_held", 2.0, |_, _| hold(1478.0, 610.0)),
+    ("bar_full", 1.5, |c, v| {
+        CLICKS.lock().unwrap().push(Event::PointerButton { pos: pos2(1478.0, 610.0), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+        v.popup = Float::None;
+        v.page = Page::Home;
+        c.lib.settings.bar = "full".into();
+        c.lib.sound.speed_pitch = 1.0;
+        c.eng.set_sound(&c.lib.sound);
+    }),
+    ("perf", 2.0, |c, _| {
+        c.lib.settings.bar = "float".into();
+        c.lib.settings.perf = true;
+    }),
     ("dialog", 0.8, |c, v| {
+        c.lib.settings.perf = false;
         let t = c.current().cloned();
         v.ask(Dialog::NewPlaylist("My songs".into(), t));
     }),
@@ -264,6 +293,22 @@ fn scroll(v: &mut View, key: &str, to: f32) {
 impl Tour {
     pub fn step(&mut self, ctx: &Context, core: &mut Core, view: &mut View) {
         let Some(dir) = std::env::var_os("MELODIX_TOUR").map(std::path::PathBuf::from) else { return };
+        if std::env::var_os("MELODIX_AUDIT").is_some() {
+            return;
+        }
+        // Bench: plays muted and leaves the app alone, to measure its load.
+        if std::env::var_os("MELODIX_BENCH").is_some() {
+            if !self.started {
+                self.started = true;
+                core.set_volume(0.0);
+                crate::discord::set_enabled(false);
+                ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(1483.0, 954.0)));
+                if !core.playing {
+                    core.toggle();
+                }
+            }
+            return;
+        }
         let only = std::env::var("MELODIX_ONLY").unwrap_or_default();
         ctx.request_repaint();
         let now = view.time;
@@ -283,7 +328,7 @@ impl Tour {
             let name = STEPS[self.i].0;
             let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| [c.r(), c.g(), c.b(), 255]).collect();
             let _ = image::save_buffer(dir.join(format!("{name}.png")), &rgba, img.size[0] as u32, img.size[1] as u32, image::ColorType::Rgba8);
-            log::info!("tour: {name} {}x{}", img.size[0], img.size[1]);
+            log::info!("tour: {name} {}x{} at {}", img.size[0], img.size[1], ctx.pixels_per_point());
             self.i += 1;
             self.at = now;
             self.asked = false;

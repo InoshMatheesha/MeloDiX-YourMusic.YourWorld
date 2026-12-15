@@ -145,6 +145,8 @@ pub struct Core {
     pub wave_busy: bool,
     pub scanning: bool,
     pub sizes: (u64, u64),
+    // When to bring the cache under its new limit.
+    pub trim_at: Option<Instant>,
     meta_asked: HashSet<String>,
     asked: String,
     discord_key: String,
@@ -170,6 +172,12 @@ fn text_of<T>(r: anyhow::Result<T>) -> Result<T, String> {
         let s = e.to_string();
         if s.contains("error sending request") || s.contains("dns") { "No connection. Check your internet and try again.".into() } else { s }
     })
+}
+
+// Streamed songs, covers and lyrics on the disk.
+fn cache_size() -> u64 {
+    let d = store::data_dir();
+    ["audio", "pictures", "lyrics"].iter().map(|s| stream::dir_size(&d.join(s))).sum()
 }
 
 impl Core {
@@ -224,6 +232,7 @@ impl Core {
             wave_busy: false,
             scanning: false,
             sizes: (0, 0),
+            trim_at: None,
             meta_asked: HashSet::new(),
             asked: String::new(),
             discord_key: String::new(),
@@ -556,6 +565,35 @@ impl Core {
         }
         self.past.clear();
         self.replan();
+    }
+
+    // Moves a song inside a playlist.
+    pub fn move_in_list(&mut self, id: &str, from: usize, to: usize) {
+        if let Some(p) = self.lib.playlists.iter_mut().find(|p| p.id == id)
+            && from < p.tracks.len()
+            && to < p.tracks.len()
+        {
+            let t = p.tracks.remove(from);
+            p.tracks.insert(to, t);
+            self.touch();
+        }
+    }
+
+    // Moves a whole playlist in the drawer.
+    pub fn move_list(&mut self, from: usize, to: usize) {
+        let l = &mut self.lib.playlists;
+        if from < l.len() && to < l.len() {
+            let p = l.remove(from);
+            l.insert(to, p);
+            self.touch();
+        }
+    }
+
+    // The cache is trimmed a moment after the limit stops moving.
+    pub fn limit_cache(&mut self, mb: f32) {
+        self.lib.settings.cache_mb = mb;
+        self.trim_at = Some(Instant::now() + Duration::from_secs(2));
+        self.touch();
     }
 
     // Keeps the playing song and drops the rest.
@@ -1090,22 +1128,23 @@ impl Core {
     }
 
     pub fn measure(&self) {
-        self.work(|tx| {
-            let d = store::data_dir();
-            let _ = tx.send(Msg::Sizes(stream::dir_size(&d.join("audio")), stream::dir_size(&d.join("pictures")) + stream::dir_size(&d.join("lyrics"))));
+        let files: Vec<String> = self.lib.downloads.iter().map(|t| t.path.clone()).collect();
+        self.work(move |tx| {
+            let own = files.iter().filter_map(|f| Some(std::fs::metadata(f).ok()?.len())).sum();
+            let _ = tx.send(Msg::Sizes(cache_size(), own));
         });
     }
 
     pub fn clear_cache(&mut self) {
-        self.work(|tx| {
+        let own = self.sizes.1;
+        self.work(move |tx| {
             stream::trim_cache(0.0);
             for s in ["pictures", "lyrics"] {
                 for e in std::fs::read_dir(store::data_dir().join(s)).into_iter().flatten().flatten() {
                     let _ = std::fs::remove_file(e.path());
                 }
             }
-            let d = store::data_dir();
-            let _ = tx.send(Msg::Sizes(stream::dir_size(&d.join("audio")), stream::dir_size(&d.join("pictures"))));
+            let _ = tx.send(Msg::Sizes(cache_size(), own));
             let _ = tx.send(Msg::Say(Tone::Good, "Cache cleared".into()));
         });
     }
@@ -1169,6 +1208,11 @@ impl Core {
         }
         if self.eng.loaded() {
             self.lib.position = self.eng.position();
+        }
+        if self.trim_at.is_some_and(|t| t <= Instant::now()) {
+            self.trim_at = None;
+            let mb = self.lib.settings.cache_mb;
+            util::go(move || stream::trim_cache(mb));
         }
         let live = self.playing && self.eng.loaded() && !self.eng.buffering();
         if live {

@@ -2,9 +2,9 @@
 use crate::gfx::*;
 use crate::glass;
 use crate::kit::*;
+use crate::liquid::*;
 use crate::media;
 use crate::player::*;
-use crate::theme::Theme;
 use crate::theme::*;
 use egui::*;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -19,6 +19,8 @@ pub struct Lay {
     pub main: Rect,
     pub right: Option<Rect>,
     pub bar: Rect,
+    // 0 for the floating play bar, 1 for the one along the whole edge.
+    pub wide: f32,
 }
 
 impl View {
@@ -29,15 +31,16 @@ impl View {
         let k = ctx.animate_bool_with_time(Id::unique("side-w"), !s.sidebar_collapsed, 0.28);
         let side_w = egui::lerp(80.0..=232.0, k);
         // The visualizer needs its strip above the bar; without it the panels grow.
-        let room = ctx.animate_bool_with_time(Id::unique("viz-room"), s.viz_on, 0.25);
-        let bottom = h - 118.0 - room * 76.0;
+        let room = ctx.animate_bool_with_time(Id::unique("viz-room"), s.viz_on && !s.perf, 0.25);
+        let wide = smooth(ctx.animate_bool_with_time(Id::unique("bar-wide"), s.bar == "full", 0.35));
+        let bottom = h - 118.0 + 10.0 * wide - room * 76.0;
         let side = Rect::from_min_max(pos2(12.0, TOP), pos2(12.0 + side_w, bottom));
         let r = ctx.animate_bool_with_time(Id::unique("right-on"), s.right_panel && w > 1080.0, 0.28);
         let rw = s.right_width.clamp(300.0, (w * 0.45).max(300.0));
         let main_right = w - 12.0 - r * (rw + 12.0);
         let main = Rect::from_min_max(pos2(side.right() + 12.0, TOP), pos2(main_right, bottom));
         let right = (r > 0.01).then(|| rr(main_right + 12.0, TOP, rw, bottom - TOP));
-        Lay { w, h, side, main, right, bar: rr(12.0, h - 106.0, w - 24.0, 96.0) }
+        Lay { w, h, side, main, right, bar: rr(12.0 * (1.0 - wide), h - 106.0 + 10.0 * wide, w - 24.0 * (1.0 - wide), 96.0), wide }
     }
 
     // ---------- backdrop ----------
@@ -142,9 +145,9 @@ impl View {
         let c = l.w / 2.0;
         let g = line(ui.painter(), "Melodix", &st(16.625, 650, self.t.on).gap(0.4));
         let left = c - (33.0 + g.size().x) / 2.0;
-        let beat = (self.time * 1.4).sin() as f32 * 0.5 + 0.5;
+        let beat = (self.flow * 1.4).sin() as f32 * 0.5 + 0.5;
         shadow_solid(ui.painter(), rr(left + 4.0, 13.0, 16.0, 9.0), 4.0, 0.0, 5.0 + 4.0 * beat, -1.0, fade(mix(NEON[1], NEON[2], beat), 0.3 + 0.1 * beat));
-        mark(ui.painter(), rr(left, 5.6, 24.0, 24.0), (self.time * 0.12) as f32);
+        mark(ui.painter(), rr(left, 5.6, 24.0, 24.0), (self.flow * 0.12) as f32);
         text(ui.painter(), pos2(left + 33.0, 17.6), Align2::LEFT_CENTER, "Melodix", st(16.625, 700, fade(self.t.on, 0.92)).gap(0.4));
         let b = |x: f32| rr(l.w - x, 3.6, 42.0, 28.0);
         let none = Color32::TRANSPARENT;
@@ -366,43 +369,48 @@ impl View {
         // Short windows pack the list tighter.
         let step = ((r.height() - 286.0) / items.len() as f32).clamp(40.0, 54.0);
         let first = TOP + 156.0;
-        for (i, (page, ic, name)) in items.iter().enumerate() {
-            self.nav(ui, core, page.clone(), ic, name, pos2(left, first + i as f32 * step), r.width(), k);
-        }
         let y = first + items.len() as f32 * step + 0.5;
-        fill(&p, rr(r.left() + 24.0, y - 8.0, r.width() - 48.0, 1.0), 0.0, self.t.veil(0.06));
         let b = if open { rr(left + 12.0, y + 5.0, r.width() - 24.0, 46.0) } else { rr(left + 14.0, y + 3.0, 52.0, 52.0) };
+        // One drop of water runs along the whole rail.
+        let wide = k > 0.5;
+        let spot = |y: f32| if wide { rr(left + 12.0, y, r.width() - 24.0, 46.0) } else { rr(left + 16.0, y, 48.0, 48.0) };
+        let last = r.bottom() - 74.0;
+        let at = match &self.page {
+            Page::Settings => Some((90, spot(last))),
+            Page::Playlist(_) => Some((91, b)),
+            p => items.iter().position(|i| i.0 == *p).map(|i| (i, spot(first + i as f32 * step))),
+        };
+        let drop = self.water(ui, "rail", at, spot(first).union(spot(last)), Water::Tint);
+        for (i, (page, ic, name)) in items.iter().enumerate() {
+            self.nav(ui, core, page.clone(), ic, name, pos2(left, first + i as f32 * step), r.width(), k, drop);
+        }
+        fill(&p, rr(r.left() + 24.0, y - 8.0, r.width() - 48.0, 1.0), 0.0, self.t.veil(0.06));
         let x = hit(ui, b, "nav-pl");
+        let wet = drop.over(b);
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered() || self.drawer, 0.15);
-        fill(&p, b, b.height() / 2.0, if open { Color32::TRANSPARENT } else { self.t.raised() });
-        fill(&p, b, b.height() / 2.0, self.t.veil(0.08 * h));
-        icon(&p, "playlists", pos2(left + 40.0, b.center().y), 24.0, mix(self.t.on_var, self.t.on, h));
+        fill(&p, b, b.height() / 2.0, if open { Color32::TRANSPARENT } else { fade(self.t.raised(), 1.0 - wet) });
+        fill(&p, b, b.height() / 2.0, self.t.veil(0.08 * h * (1.0 - wet)));
+        icon(&p, "playlists", pos2(left + 40.0, b.center().y), 24.0, mix(mix(self.t.on_var, self.t.on, h), self.t.primary, wet));
         if k > 0.3 {
             text(&p, pos2(left + 66.0, b.center().y), Align2::LEFT_CENTER, "Playlists", st(15.4, 500, fade(self.t.on_var, k)));
         }
         if x.on_hover_text(crate::tongue::say("Playlists")).clicked() {
             self.drawer ^= true;
         }
-        self.nav(ui, core, Page::Settings, "gear", "Settings", pos2(left, r.bottom() - 74.0), r.width(), k);
+        self.nav(ui, core, Page::Settings, "gear", "Settings", pos2(left, last), r.width(), k, drop);
     }
 
-    fn nav(&mut self, ui: &Ui, core: &Core, page: Page, ic: &str, name: &str, at: Pos2, w: f32, k: f32) {
+    fn nav(&mut self, ui: &Ui, core: &Core, page: Page, ic: &str, name: &str, at: Pos2, w: f32, k: f32, drop: Drop) {
         let on = self.page == page;
         let wide = k > 0.5;
         let r = if wide { rr(at.x + 12.0, at.y, w - 24.0, 46.0) } else { rr(at.x + 16.0, at.y, 48.0, 48.0) };
         let x = hit(ui, r, ("nav", name));
         let p = ui.painter();
-        let a = ui.ctx().animate_bool_with_time(x.id.with("on"), on, 0.22);
+        let a = drop.over(r);
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered(), 0.15);
         let half = r.height() / 2.0;
         fill(p, r, half, self.t.veil(0.08 * h * (1.0 - a)));
-        if a > 0.01 {
-            let q = Rect::from_center_size(r.center(), r.size() * (0.8 + 0.2 * ease(a)));
-            shadow(p, q, half, 0.0, 12.0, 2.0, fade(self.t.primary, 0.42 * a));
-            stroke(p, q.expand(3.0), half + 3.0, 3.0, fade(self.t.primary, 0.22 * a));
-            pill(p, q, &Theme { primary: fade(self.t.primary, a), ..self.t });
-        }
-        let c = mix(mix(self.t.on_var, self.t.on, h), self.t.on_primary, a);
+        let c = mix(mix(self.t.on_var, self.t.on, h), self.t.primary, a);
         icon(p, ic, pos2(at.x + 40.0, r.center().y), 24.0 * press(ui, &x), c);
         if k > 0.3 {
             text(p, pos2(at.x + 66.0, r.center().y), Align2::LEFT_CENTER, name, st(15.4, if on { 600 } else { 500 }, fade(c, k)));
@@ -567,7 +575,7 @@ impl View {
     }
 
     fn spin(&self, shape: &str) -> f32 {
-        if shape == "circle" || shape == "square" { 0.0 } else { (self.time * 0.12) as f32 }
+        if shape == "circle" || shape == "square" { 0.0 } else { (self.flow * 0.12) as f32 }
     }
 
     // The song cover in the shape picked in Settings.
@@ -680,7 +688,7 @@ impl View {
             }
             let base = if !ly.synced { 0.9 } else { 0.38 * (if big { 0.6 } else { 0.8 } + 0.4 * a) + if x.hovered() { 0.2 } else { 0.0 } };
             let dist = active.map(|k| (i as f32 - k as f32).abs()).unwrap_or(1.0).min(3.0);
-            let blur = if ly.synced && !free { (1.0 - a) * dist.max(1.0) * if big { 1.3 } else { 0.7 } } else { 0.0 };
+            let blur = if ly.synced && !free && !self.lite { (1.0 - a) * dist.max(1.0) * if big { 1.3 } else { 0.7 } } else { 0.0 };
             if here && ly.synced {
                 let done = if word { ly.sung(i, t) } else { 1.0 };
                 let ends = sweep(g, done);
@@ -729,13 +737,14 @@ impl View {
 
     pub fn visualizer(&mut self, ui: &Ui, core: &Core, l: &Lay) {
         let s = &core.lib.settings;
-        if !s.viz_on {
+        if !s.viz_on || s.perf {
             return;
         }
         let hgt = s.viz_height.clamp(24.0, 120.0);
         // The liquid grows out of the play bar, the others float just above it.
         let lift = if matches!(s.viz_style.as_str(), "liquid" | "wave") { 0.0 } else { 6.0 };
-        let r = rr(28.0, l.bar.top() - lift - hgt, l.w - 56.0, hgt);
+        let side = egui::lerp(28.0..=0.0, l.wide);
+        let r = rr(side, l.bar.top() - lift - hgt, l.w - side * 2.0, hgt);
         self.bars(ui.painter(), r, s.viz_bars as usize, s);
     }
 
@@ -743,17 +752,22 @@ impl View {
         let r = l.bar;
         let p = ui.painter().clone();
         let s = &core.lib.settings;
+        let round = 32.0 * (1.0 - l.wide);
         // Eats clicks meant for nothing in particular.
         ui.interact(r, ui.scope_id().with("bar"), Sense::click());
-        shadow(&p, r, 32.0, 18.0, 40.0, -18.0, black(0.75));
-        fill(&p, r, 32.0, self.t.bg);
+        shadow(&p, r, round, 18.0, 40.0, -18.0, black(0.75 * (1.0 - l.wide)));
+        fill(&p, r, round, self.t.bg);
         if let Some((id, a, _)) = core.current().and_then(|t| pic(p.ctx(), &t.thumbnail, Look::Wash)) {
             let v = r.height() / r.width() / 2.0 + 0.12;
-            tex(&p, id, r, 32.0, Rect::from_min_max(pos2(0.0, 0.5 - v), pos2(1.0, 0.5 + v)), white(0.32 * a));
+            tex(&p, id, r, round, Rect::from_min_max(pos2(0.0, 0.5 - v), pos2(1.0, 0.5 + v)), white(0.32 * a));
         }
-        vgrad(&p, r, 32.0, &[(0.0, self.t.veil(0.055)), (0.48, Color32::TRANSPARENT), (1.0, Color32::TRANSPARENT)]);
-        stroke(&p, r, 32.0, 1.0, self.t.veil(0.055));
-        rim(&p, r, 32.0, self.t.veil(0.1));
+        vgrad(&p, r, round, &[(0.0, self.t.veil(0.055)), (0.48, Color32::TRANSPARENT), (1.0, Color32::TRANSPARENT)]);
+        if l.wide < 1.0 {
+            stroke(&p, r, round, 1.0, self.t.veil(0.055));
+            rim(&p, r, round, self.t.veil(0.1));
+        } else {
+            fill(&p, r.with_max_y(r.top() + 1.0), 0.0, self.t.veil(0.12));
+        }
 
         let t = core.current().cloned();
         let cy = r.top() + 48.0;
@@ -907,7 +921,7 @@ impl View {
             }
         }
         if k > 0.0 {
-            let phase = if core.playing { self.time as f32 * 2.2 } else { 0.0 };
+            let phase = if core.playing { self.flow as f32 * 2.2 } else { 0.0 };
             let waves = (o.len() / 10.15).round() * TAU;
             let n = ((280.0 * k) as usize).max(2);
             let pts = (0..=n).map(|i| {
@@ -946,7 +960,7 @@ impl View {
         match s.progress_style.as_str() {
             "wave" => {
                 rail((kx + 6.0).min(x1), 4.0);
-                let ph = if moving { self.time as f32 * 3.0 } else { 0.0 };
+                let ph = if moving { self.flow as f32 * 3.0 } else { 0.0 };
                 let amp = 3.0 * ui.ctx().animate_bool_with_time(Id::unique("amp"), moving, 0.3);
                 let n = ((kx - x0) / 2.0) as usize;
                 if n > 1 {

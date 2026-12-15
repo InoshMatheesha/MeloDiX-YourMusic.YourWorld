@@ -221,7 +221,6 @@ pub fn import_old(lib: &mut Library, path: &Path) {
     s.viz_gap = num("moodex_viz_gap", 25.0);
     s.viz_bars = num("moodex_viz_bars", 96.0);
     s.kara_viz = flag("moodex_tvk_visualizer", true);
-    s.kara_viz_lyrics = flag("moodex_tvk_visualizer_lyrics", true);
     s.cover_shape = word("moodex_cover_shape", "circle");
     s.search_artists = flag("moodex_search_artists", true);
     s.show_local = flag("moodex_show_local", true);
@@ -234,9 +233,9 @@ pub fn import_old(lib: &mut Library, path: &Path) {
     s.download_format = word("moodex_download_format", "mp3");
     s.scan_folders = serde_json::from_value(json("moodex_auto_scan_folders")).unwrap_or_default();
     s.autohide_time = flag("moodex_adv_autohide_timestamps", true);
-    s.radius = num("moodex_corner_radius", 32.0);
     s.ui_alpha = num("moodex_ui_alpha", 20.0);
     s.reduce_motion = flag("moodex_adv_reduce_motion", false);
+    s.perf = flag("moodex_perf_mode", false);
     s.update_home = flag("moodex_home_update_btn", true);
     s.volume = num("moodex_volume", 0.6).clamp(0.0, 1.0);
     s.muted = flag("moodex_muted", false);

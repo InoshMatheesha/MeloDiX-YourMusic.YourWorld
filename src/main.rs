@@ -3,6 +3,8 @@
 #![allow(clippy::too_many_arguments, clippy::wrong_self_convention)]
 
 mod app;
+#[cfg(feature = "tour")]
+mod audit;
 mod audio;
 mod cloud;
 mod discord;
@@ -13,6 +15,7 @@ mod icons;
 mod imports;
 mod kit;
 mod lastfm;
+mod liquid;
 mod lyrics;
 mod media;
 mod model;

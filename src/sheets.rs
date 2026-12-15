@@ -249,13 +249,12 @@ impl View {
         let r = pen.take(44.0, 18.0);
         fill(ui.painter(), r, 22.0, self.t.veil(0.04));
         let w = (r.width() - 8.0) / names.len() as f32;
+        let tab = |i: usize| rr(r.left() + 4.0 + i as f32 * w, r.top() + 4.0, w, 36.0);
+        let drop = self.water(ui, "sheet", Some((*sel, tab(*sel))), tab(0).union(tab(names.len() - 1)), crate::liquid::Water::Tint);
         for (i, n) in names.iter().enumerate() {
-            let b = rr(r.left() + 4.0 + i as f32 * w, r.top() + 4.0, w, 36.0);
+            let b = tab(i);
             let x = hit(ui, b, ("sh-tab", i));
-            if *sel == i {
-                fill(ui.painter(), b, 18.0, self.t.veil(0.14));
-            }
-            text(ui.painter(), b.center(), Align2::CENTER_CENTER, n, st(15.4375, 600, if *sel == i { self.t.on } else { self.t.on_var }));
+            text(ui.painter(), b.center(), Align2::CENTER_CENTER, n, st(15.4375, 600, mix(self.t.on_var, self.t.primary, drop.over(b))));
             if x.clicked() {
                 *sel = i;
             }
@@ -468,7 +467,7 @@ impl View {
                 let r = pen.take(48.0, 8.0);
                 text(ui.painter(), pos2(r.left(), r.top() + 8.0), Align2::LEFT_CENTER, name, st(14.25, 400, self.t.on_var));
                 text(ui.painter(), pos2(r.right(), r.top() + 8.0), Align2::RIGHT_CENTER, &format!("{:.0}{unit}", fx[i]), st(14.25, 500, self.t.on));
-                if let Some(k) = self.slider(ui, rr(r.left(), r.top() + 20.0, r.width(), 28.0), ("bn", i), (fx[i] - lo) / (hi - lo)) {
+                if let Some(k) = self.slider(ui, rr(r.left(), r.top() + 20.0, r.width(), 28.0), ("bn", i), (fx[i] - lo) / (hi - lo), &Default::default()) {
                     let (t, v) = (t.clone(), (lo + k * (hi - lo)).round());
                     self.core(move |c| {
                         c.set_banner(&t, |b| {

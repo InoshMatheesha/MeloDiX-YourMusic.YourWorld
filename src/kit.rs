@@ -148,7 +148,15 @@ pub struct View {
     pub bands: [f32; 96],
     pub wash: [(String, f64); 2],
     pub seek_drag: Option<f32>,
-    pub drag_row: Option<(usize, f32)>,
+    // The row being carried to another place.
+    pub carry: Option<crate::liquid::Carry>,
+    pub blobs: crate::liquid::Blobs,
+    // Reduce motion or performance mode: things change without moving.
+    pub calm: bool,
+    // Performance mode.
+    pub lite: bool,
+    // Clock for decoration; it stands still while calm.
+    pub flow: f64,
     pub lyric_y: HashMap<String, (f32, f64, f64)>,
     pub devices: Vec<String>,
     pub time: f64,
@@ -198,7 +206,11 @@ impl View {
             bands: [0.0; 96],
             wash: [(String::new(), -10.0), (String::new(), -10.0)],
             seek_drag: None,
-            drag_row: None,
+            carry: None,
+            blobs: Default::default(),
+            calm: false,
+            lite: false,
+            flow: 0.0,
             lyric_y: HashMap::new(),
             devices: vec![],
             time: 0.0,
@@ -274,78 +286,10 @@ impl View {
         (self.button(ui, r, label, label, size, kind), r.left())
     }
 
-    pub fn switch(&self, ui: &Ui, at: Pos2, key: impl Named, on: bool) -> bool {
-        let r = Rect::from_min_size(at, vec2(52.0, 32.0));
-        let x = hit(ui, r, key);
-        let k = ui.ctx().animate_bool_with_time(x.id.with("on"), on, 0.2);
-        let p = ui.painter();
-        fill(p, r, 16.0, mix(fade(self.t.highest, self.t.alpha), self.t.primary, k));
-        stroke(p, r, 16.0, 2.0, fade(self.t.outline, 1.0 - k));
-        let c = mix(self.t.outline, self.t.on_primary, k);
-        let rad = 8.0 + 4.0 * k + if x.hovered() { 1.0 } else { 0.0 };
-        p.circle_filled(pos2(egui::lerp(r.left() + 16.0..=r.right() - 16.0, k), r.center().y), rad, c);
-        x.clicked()
-    }
-
-    // Wide slider with a bar handle; v and the answer are 0..1.
-    pub fn slider(&self, ui: &Ui, r: Rect, key: impl Named, v: f32) -> Option<f32> {
-        let x = ui.interact(r, ui.scope_id().with(key), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
-        let mut v = v.clamp(0.0, 1.0);
-        let mut out = None;
-        if (x.dragged() || x.clicked())
-            && let Some(q) = x.interact_pointer_pos()
-        {
-            v = ((q.x - r.left() - 2.0) / (r.width() - 4.0)).clamp(0.0, 1.0);
-            out = Some(v);
-        }
-        let p = ui.painter();
-        let kx = r.left() + 2.0 + v * (r.width() - 4.0);
-        let (top, bot) = (r.center().y - 8.0, r.center().y + 8.0);
-        if kx - 8.0 > r.left() + 2.0 {
-            let a = Rect::from_min_max(pos2(r.left(), top), pos2(kx - 8.0, bot));
-            p.rect_filled(a, CornerRadius { nw: 8, sw: 8, ne: 3, se: 3 }, self.t.primary);
-        }
-        if kx + 8.0 < r.right() - 2.0 {
-            let b = Rect::from_min_max(pos2(kx + 8.0, top), pos2(r.right(), bot));
-            p.rect_filled(b, CornerRadius { nw: 3, sw: 3, ne: 8, se: 8 }, self.t.track());
-        }
-        let w = if x.dragged() { 3.0 } else { 5.0 };
-        fill(p, Rect::from_center_size(pos2(kx, r.center().y), vec2(w, 28.0)), 2.5, self.t.primary);
-        out
-    }
-
-    // Thin blue slider with a white dot, used for volume.
-    pub fn thin_slider(&self, ui: &Ui, r: Rect, key: impl Named, v: f32, active: Color32) -> Option<f32> {
-        let hitbox = r.expand2(vec2(6.0, 6.0));
-        let x = ui.interact(hitbox, ui.scope_id().with(key), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
-        let mut v = v.clamp(0.0, 1.0);
-        let mut out = None;
-        if (x.dragged() || x.clicked())
-            && let Some(q) = x.interact_pointer_pos()
-        {
-            v = ((q.x - r.left() - 6.0) / (r.width() - 12.0)).clamp(0.0, 1.0);
-            out = Some(v);
-        }
-        if x.hovered() {
-            let d = ui.input(|i| i.smooth_scroll_delta.y);
-            if d != 0.0 {
-                v = (v + d / 800.0).clamp(0.0, 1.0);
-                out = Some(v);
-            }
-        }
-        let p = ui.painter();
-        let (kx, y) = (r.left() + 6.0 + v * (r.width() - 12.0), r.center().y);
-        if kx + 10.0 < r.right() {
-            fill(p, Rect::from_min_max(pos2(kx + 10.0, y - 2.0), pos2(r.right(), y + 2.0)), 2.0, self.t.track());
-        }
-        fill(p, Rect::from_min_max(pos2(r.left(), y - 2.0), pos2(kx, y + 2.0)), 2.0, active);
-        let k = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered() || x.dragged(), 0.12);
-        p.circle_filled(pos2(kx, y), 6.0 + k, Color32::WHITE);
-        out
-    }
-
     // A box that opens a list; answers with the new choice.
     pub fn dropdown(&mut self, ui: &Ui, r: Rect, key: impl Named, items: &[String], sel: usize) -> Option<usize> {
+        #[cfg(feature = "tour")]
+        crate::audit::seen(&key, r);
         let x = hit(ui, r, key);
         let open = self.menu.as_ref().is_some_and(|m| m.id == x.id);
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered() || open, 0.15);
@@ -489,9 +433,21 @@ impl View {
     pub fn row(&mut self, ui: &mut Ui, core: &Core, r: Rect, num: usize, t: &Track, o: &RowLook) -> Hit {
         let x = ui.interact(r, ui.scope_id().with(("row", num, o.key)), Sense::click_and_drag());
         let now = core.current().is_some_and(|c| c.same(t));
-        let hov = ui.rect_contains_pointer(r) && over(ui, r);
+        let hov = ui.rect_contains_pointer(r) && over(ui, r) && !self.carrying();
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), hov, 0.15);
         let cy = r.center().y;
+        if let Some((l, i)) = &o.rail {
+            self.row_grab(ui, l, *i, &x, || t.key());
+            let up = self.row_lift(l, *i);
+            if up > 0.0 {
+                shadow(ui.painter(), r, 20.0, 12.0 * up, 30.0, -4.0, black(0.5 * up));
+                fill(ui.painter(), r, 20.0, fade(mix(self.t.highest, self.t.primary, 0.1), up));
+                stroke(ui.painter(), r, 20.0, 1.0, fade(self.t.primary, 0.4 * up));
+            }
+            if *i >= l.lock {
+                self.grip(ui.painter(), pos2(r.left() + 11.0, cy), 0.6 * h.max(up));
+            }
+        }
         if now {
             fill(ui.painter(), r, 14.0, fade(self.t.primary, 0.14 + 0.06 * h));
             let side = ui.painter().with_clip_rect(ui.painter().clip_rect().intersect(rr(r.left(), r.top(), 11.0, r.height())));
@@ -653,7 +609,8 @@ impl View {
     }
 }
 
-pub struct RowLook {
+#[derive(Clone)]
+pub struct RowLook<'a> {
     pub key: u64,
     pub thumb: f32,
     pub square: bool,
@@ -662,6 +619,8 @@ pub struct RowLook {
     pub extra: &'static str,
     // No number; the cover comes first.
     pub plain: bool,
+    // The list this row can be moved in, and its place there.
+    pub rail: Option<(crate::liquid::Rail<'a>, usize)>,
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -671,9 +630,9 @@ pub enum Hit {
     Extra,
 }
 
-impl RowLook {
-    pub fn new(key: u64, from: From) -> RowLook {
-        RowLook { key, thumb: 44.0, square: false, from, extra: "", plain: false }
+impl RowLook<'_> {
+    pub fn new(key: u64, from: From) -> Self {
+        RowLook { key, thumb: 44.0, square: false, from, extra: "", plain: false, rail: None }
     }
 }
 

@@ -1,5 +1,6 @@
 // Frosted glass: blurs what is already on screen behind a rounded panel.
-use crate::gfx::fill;
+use crate::gfx::{fill, lite};
+use crate::theme::fade;
 use eframe::egui_glow::CallbackFn;
 use eframe::glow::{self, HasContext};
 use egui::*;
@@ -7,6 +8,11 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 pub fn panel(p: &Painter, r: Rect, round: f32, tint: Color32, blur: f32) {
+    if lite() {
+        // A nearly solid panel in the same color stands in for the glass.
+        let a = tint.a() as f32 / 255.0;
+        return fill(p, r, round, fade(tint.to_opaque(), (a * 2.4).min(0.96)));
+    }
     if tint.a() < 250 && r.is_positive() {
         let f = move |info: PaintCallbackInfo, painter: &eframe::egui_glow::Painter| {
             STATE.with(|s| {
