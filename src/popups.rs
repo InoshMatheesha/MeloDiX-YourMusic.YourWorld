@@ -1,5 +1,4 @@
 // Everything that floats over the pages: queue, audio, menus, dialogs, full screen and mini player.
-use crate::dsp::N_BANDS;
 use crate::gfx::*;
 use crate::glass;
 use crate::kit::*;
@@ -976,8 +975,16 @@ impl View {
                 self.orbit(ui, core, art.center(), w, h, kq);
             }
             let shape = core.lib.settings.cover_shape.as_str();
-            shape_shadow(&p, art, shape, 20.0, 60.0, 0.0, black(0.35));
-            self.shape_at(&p, &t.thumbnail, art, shape, big);
+            let halo = core.lib.settings.kara_viz && !core.lib.settings.perf;
+            if halo {
+                let d = core.duration();
+                let done = if d > 0.0 { (core.position() / d).clamp(0.0, 1.0) as f32 } else { 0.0 };
+                let s = &core.lib.settings;
+                self.halo_disc(&p, &t.thumbnail, art, big, core.playing, done, &s.disc_style, s.viz_sens / 100.0);
+            } else {
+                shape_shadow(&p, art, shape, 20.0, 60.0, 0.0, black(0.35));
+                self.shape_at(&p, &t.thumbnail, art, shape, big);
+            }
             let x = ui.interact(art, ui.scope_id().with("f-art"), Sense::click());
             if x.secondary_clicked() {
                 self.open_track_menu(ctx.pointer_interact_pos().unwrap_or(art.center()), &t, From::Other);
@@ -1042,9 +1049,6 @@ impl View {
                 self.popup = if queue { Float::None } else { Float::Queue };
             }
 
-            if s.kara_viz && !s.perf {
-                self.white_bars(&p, rr(w / 2.0 - 372.0 * (w / 1483.0).min(1.0), h - 81.0, 744.0 * (w / 1483.0).min(1.0), 81.0));
-            }
             // The close button shows while the mouse moves.
             let still = ui.input(|i| i.pointer.time_since_last_movement());
             let a = ctx.animate_bool_with_time(Id::unique("f-x"), still < 2.5, 0.3);
@@ -1081,19 +1085,6 @@ impl View {
         if x.hovered() || x.dragged() {
             text(p, pos2(r.left(), r.bottom() + 14.0), Align2::LEFT_CENTER, &clock(k as f64 * d), st(12.0, 500, white(0.7)));
             text(p, pos2(r.right(), r.bottom() + 14.0), Align2::RIGHT_CENTER, &clock(d), st(12.0, 500, white(0.7)));
-        }
-    }
-
-    fn white_bars(&self, p: &Painter, r: Rect) {
-        let n = 28;
-        let cell = r.width() / (n as f32 - 0.25);
-        for i in 0..n {
-            let d = ((i as f32 + 0.5) / n as f32 * 2.0 - 1.0).abs();
-            let v = self.bands[((d * 80.0) as usize).min(N_BANDS - 1)].clamp(0.0, 1.0);
-            let h = (v * r.height()).max(5.0);
-            let b = rr(r.left() + i as f32 * cell, r.bottom() - h, cell * 0.75, h);
-            let c = CornerRadius { nw: 6, ne: 6, sw: 0, se: 0 };
-            p.rect_filled(b, c, white(0.55 + 0.4 * d));
         }
     }
 

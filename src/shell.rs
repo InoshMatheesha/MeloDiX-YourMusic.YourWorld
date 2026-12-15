@@ -357,7 +357,12 @@ impl View {
             text(&p, pos2(home.right() + 14.0, home.center().y), Align2::LEFT_CENTER, "Home", st(15.4, 600, fade(self.t.on, k)));
         }
         if x.on_hover_text(crate::tongue::say("Home")).clicked() {
-            self.acts.push(Act::Open(Page::Home));
+            // Already home: the logo takes you back to the top.
+            if self.page == Page::Home {
+                self.glide_top("home");
+            } else {
+                self.acts.push(Act::Open(Page::Home));
+            }
         }
 
         let mut items = vec![(Page::Queue, "queue", "Queue"), (Page::Downloads, "download", "Downloads"), (Page::Liked, "heart", "Liked")];

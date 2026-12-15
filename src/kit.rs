@@ -163,6 +163,8 @@ pub struct View {
     pub dt: f32,
     pub isle: crate::updates::Isle,
     pub viz: std::cell::RefCell<crate::viz::Memory>,
+    // The full-screen record and the music around it.
+    pub disc: crate::disc::Disc,
 }
 
 pub enum Btn {
@@ -217,6 +219,7 @@ impl View {
             dt: 0.016,
             isle: Default::default(),
             viz: Default::default(),
+            disc: Default::default(),
         }
     }
 
@@ -280,10 +283,11 @@ impl View {
     }
 
     // A soft button placed by its right edge; returns the response and its left edge.
-    pub fn button_right(&self, ui: &Ui, right: f32, cy: f32, label: &str, size: f32, kind: Btn) -> (Response, f32) {
+    // The key must be unique on the page: buttons that share one share an id and lose their clicks.
+    pub fn button_right(&self, ui: &Ui, key: impl Named, right: f32, cy: f32, label: &str, size: f32, kind: Btn) -> (Response, f32) {
         let w = self.btn_w(ui, label, size);
         let r = rr(right - w, cy - 20.0, w, 40.0);
-        (self.button(ui, r, label, label, size, kind), r.left())
+        (self.button(ui, r, key, label, size, kind), r.left())
     }
 
     // A box that opens a list; answers with the new choice.
@@ -376,6 +380,13 @@ impl View {
 
     pub fn to_top(&mut self, key: &str) {
         self.scroll.remove(key);
+    }
+
+    // Glides back to the top instead of jumping there.
+    pub fn glide_top(&mut self, key: &str) {
+        if let Some(s) = self.scroll.get_mut(key) {
+            s.goal = 0.0;
+        }
     }
 
     // A sideways row of equal cards. `card` draws one at the given rect.

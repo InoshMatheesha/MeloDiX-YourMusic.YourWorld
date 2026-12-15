@@ -192,7 +192,7 @@ impl Form {
         text(p, pos2(r.left() + 60.0, r.top() + 20.5), Align2::LEFT_CENTER, name, st(15.4375, 400, v.t.on));
         text_dots(p, pos2(r.left() + 60.0, r.top() + 29.0), r.width() - 190.0, desc, st(14.25, 400, v.t.outline));
         self.y += 66.0;
-        !label.is_empty() && v.button_right(ui, r.right() - 16.0, r.center().y, label, 14.25, Btn::Soft).0.clicked()
+        !label.is_empty() && v.button_right(ui, ("action", name), r.right() - 16.0, r.center().y, label, 14.25, Btn::Soft).0.clicked()
     }
 
     // Small cards in a grid; answers with the pressed one.
@@ -404,18 +404,22 @@ impl View {
         if f.wants("Appearance", "theme light dark black grey system album classic") {
             let gw = f.w + 12.0;
             let x = f.x - 6.0;
-            fill(p, rr(x, f.y - 6.0, gw, 80.0 + PRESETS.len().div_ceil(3) as f32 * 229.5), 28.0, fade(self.t.container, 0.2));
+            let w = (gw - 38.0 - 28.0) / 3.0;
+            // Cards are as tall as their preview and longest note, so wide windows leave no empty floor.
+            let desc = PRESETS.iter().map(|q| lay(p, q.2, &st(14.25, 400, self.t.on_var), w - 30.0, 3, Some(19.95), Align::LEFT).size().y).fold(0.0, f32::max);
+            let ch = preview_h(w) + 11.0 + 37.5 + desc + 16.0;
+            let rows = PRESETS.len().div_ceil(3) as f32;
+            fill(p, rr(x, f.y - 6.0, gw, 80.0 + rows * (ch + 14.0)), 28.0, fade(self.t.container, 0.2));
             icon(p, "c-theme", pos2(x + 32.0, f.y + 24.0), 18.0, self.t.on_var);
             text(p, pos2(x + 53.0, f.y + 24.0), Align2::LEFT_CENTER, "APPEARANCE", st(15.4375, 700, self.t.on).gap(2.0));
             text(p, pos2(x + 23.0, f.y + 49.0), Align2::LEFT_CENTER, "Pick a theme. It applies straight away and is saved with your settings.", st(15.4375, 400, self.t.on_var));
-            let w = (gw - 38.0 - 28.0) / 3.0;
             for (i, (id, name, desc)) in PRESETS.iter().enumerate() {
-                let r = rr(x + 19.0 + (i % 3) as f32 * (w + 14.0), f.y + 74.0 + (i / 3) as f32 * 229.5, w, 215.5);
+                let r = rr(x + 19.0 + (i % 3) as f32 * (w + 14.0), f.y + 74.0 + (i / 3) as f32 * (ch + 14.0), w, ch);
                 if self.preset_card(ui, s, r, id, name, desc) {
                     self.set(move |s| s.preset = id.to_string());
                 }
             }
-            f.y += 80.0 + PRESETS.len().div_ceil(3) as f32 * 229.5;
+            f.y += 80.0 + rows * (ch + 14.0);
         }
         if f.label(self, ui, "Player bar", "A glass bar that floats over the bottom edge, or one along the whole width") {
             const B: [(&str, &str); 2] = [("float", "Floating"), ("full", "Full width")];
@@ -501,7 +505,7 @@ impl View {
         fill(p, r, 20.0, if on { fade(mix(self.t.container, edge, 0.35), 0.35) } else { fade(self.t.container, 0.2) });
         fill(p, r, 20.0, self.t.veil(0.03 * h));
         stroke(p, r, 20.0, if on { 2.0 } else { 1.0 }, if on { edge } else { self.t.line });
-        let m = rr(r.left() + 11.0, r.top() + 11.0, r.width() - 22.0, 92.0);
+        let m = rr(r.left() + 11.0, r.top() + 11.0, r.width() - 22.0, preview_h(r.width()));
         mini_app(p, m, id, edge);
         if id == "system" {
             // The light half sits behind a slanted cut.
@@ -520,9 +524,9 @@ impl View {
             p.circle_filled(c, 12.0, edge);
             icon(p, "check", c, 13.0, Color32::WHITE);
         }
-        text(p, pos2(r.left() + 15.0, r.top() + 126.0), Align2::LEFT_CENTER, name, st(17.8, 700, self.t.on));
+        text(p, pos2(r.left() + 15.0, m.bottom() + 23.0), Align2::LEFT_CENTER, name, st(17.8, 700, self.t.on));
         let g = lay(p, desc, &st(14.25, 400, self.t.on_var), r.width() - 30.0, 3, Some(19.95), Align::LEFT);
-        p.galley(pos2(r.left() + 15.0, r.top() + 140.5), g, self.t.on_var);
+        p.galley(pos2(r.left() + 15.0, m.bottom() + 37.5), g, self.t.on_var);
         x.clicked()
     }
 
@@ -711,8 +715,12 @@ impl View {
         if on && let Some(v) = f.slide(self, ui, "Visualizer opacity", s.viz_opacity, 10.0, 100.0, 5.0, "%", &[(0.0, "10%"), (0.8333, "Default"), (1.0, "100%")]) {
             self.set(move |s| s.viz_opacity = v);
         }
-        if f.toggle(self, ui, "Visualizer in full screen", "Bars along the bottom of the full screen player", s.kara_viz) {
+        if f.toggle(self, ui, "Visualizer in full screen", "The cover turns like a record with the music moving around it", s.kara_viz) {
             self.set(|s| s.kara_viz ^= true);
+        }
+        use crate::disc::STYLES as D;
+        if s.kara_viz && let Some(i) = f.choose(self, ui, "Full screen style", "How the music moves around the record", &D.map(|v| v.1), D.iter().position(|v| v.0 == s.disc_style).unwrap_or(0)) {
+            self.set(move |s| s.disc_style = D[i].0.into());
         }
         if f.toggle(self, ui, "Lyrics in full screen", "A click on the cover hides and shows them too", s.full_lyrics) {
             self.set(|s| s.full_lyrics ^= true);
@@ -839,7 +847,7 @@ impl View {
         if f.wants("Music folders", "scan add folder") {
             for (i, d) in s.scan_folders.iter().enumerate() {
                 text_dots(ui.painter(), pos2(f.x + 16.0, f.y + 11.0), f.w - 130.0, d, st(14.25, 400, self.t.outline));
-                if self.button_right(ui, f.x + f.w - 16.0, f.y + 20.0, "Remove", 14.25, Btn::Soft).0.clicked() {
+                if self.button_right(ui, ("remove-folder", i), f.x + f.w - 16.0, f.y + 20.0, "Remove", 14.25, Btn::Soft).0.clicked() {
                     self.core(move |c| {
                         c.lib.settings.scan_folders.remove(i);
                         c.touch();
@@ -1150,9 +1158,16 @@ fn bar_card(p: &Painter, r: Rect, full: bool, on: bool, name: &str, t: &Theme) {
     text(p, pos2(r.center().x, r.bottom() - 20.0), Align2::CENTER_CENTER, name, st(13.5, 600, t.on));
 }
 
+// The theme preview's height for a card this wide: it grows with the card but stays a wide strip.
+fn preview_h(card_w: f32) -> f32 {
+    ((card_w - 22.0) * 0.4).clamp(92.0, 140.0)
+}
+
+// Drawn on a 92-high grid, scaled the same both ways so it never stretches; the tiles fill what width is left.
 fn mini_app(p: &Painter, r: Rect, id: &str, accent: Color32) {
-    let k = r.width() / 146.7;
-    let at = |x: f32, y: f32, w: f32, h: f32| rr(r.left() + x * k, r.top() + y, w * k, h);
+    let k = r.height() / 92.0;
+    let at = |x: f32, y: f32, w: f32, h: f32| rr(r.left() + x * k, r.top() + y * k, w * k, h * k);
+    let tw = ((r.width() / k - 48.0 - 8.7) - 2.0 * 4.5) / 3.0;
     let c = |n: u32| Color32::from_rgb((n >> 16) as u8, (n >> 8) as u8, n as u8);
     let light = id == "light";
     let [bg, side, tile, tile2] = match id {
@@ -1187,9 +1202,9 @@ fn mini_app(p: &Painter, r: Rect, id: &str, accent: Color32) {
         stroke(p, b, 3.0, 1.0, line);
     }
     for i in 0..3 {
-        let b = at(48.0 + i as f32 * 31.5, 41.0, 27.0, 43.0);
+        let b = at(48.0 + i as f32 * (tw + 4.5), 41.0, tw, 43.0);
         fill(p, b, 4.0, tile2);
-        p.rect_filled(Rect::from_min_size(b.min, vec2(b.width(), 23.0)), CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, tile);
+        p.rect_filled(Rect::from_min_size(b.min, vec2(b.width(), 23.0 * k)), CornerRadius { nw: 4, ne: 4, sw: 0, se: 0 }, tile);
         stroke(p, b, 4.0, 1.0, edge);
     }
 }

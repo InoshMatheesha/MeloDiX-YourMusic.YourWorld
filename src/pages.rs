@@ -441,7 +441,7 @@ impl View {
             self.empty(ui, a, "queue", "Queue is empty", "Play something and it will show up here");
             return 320.0;
         }
-        if self.button_right(ui, a.right(), a.top() + 20.0, "Clear queue", 16.625, Btn::Soft).0.clicked() {
+        if self.button_right(ui, "clear-queue", a.right(), a.top() + 20.0, "Clear queue", 16.625, Btn::Soft).0.clicked() {
             self.core(|c| c.clear_queue());
         }
         let from = l.queue_pos.min(l.queue.len() - 1);
@@ -859,7 +859,7 @@ impl View {
         text(&p, pos2(r.left() + 29.0, r.top() + 37.5), Align2::LEFT_CENTER, &label.to_uppercase(), st(13.06, 700, mix(self.t.primary, self.t.on, 0.2)).gap(1.1));
         text(&p, pos2(r.left() + 29.0, r.top() + 75.5), Align2::LEFT_CENTER, "Wrapped", st(45.125, 700, self.t.on).gap(-0.8));
         text_dots(&p, pos2(r.left() + 29.0, r.top() + 105.0), r.width() - 200.0, "A running picture of what you have been playing in Melodix.", st(15.44, 400, self.t.on_var));
-        if self.button_right(ui, r.right() - 29.0, r.top() + 104.0, "Reset stats", 16.625, Btn::Soft).0.clicked() {
+        if self.button_right(ui, "reset-stats", r.right() - 29.0, r.top() + 104.0, "Reset stats", 16.625, Btn::Soft).0.clicked() {
             self.ask(Dialog::ResetStats);
         }
 

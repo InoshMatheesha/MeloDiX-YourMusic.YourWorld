@@ -7,6 +7,7 @@ mod app;
 mod audit;
 mod audio;
 mod cloud;
+mod disc;
 mod discord;
 mod dsp;
 mod gfx;
