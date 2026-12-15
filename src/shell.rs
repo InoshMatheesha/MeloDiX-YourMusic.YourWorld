@@ -1025,36 +1025,71 @@ impl View {
 
     // ---------- messages ----------
 
+    // Messages are cards that slide in at the bottom right, just above the player bar, newest
+    // at the bottom. The top of the window belongs to the update island, so they stay apart.
+    // A click sends one away; a thin line along its foot shows how long it stays.
     pub fn toasts(&mut self, ctx: &Context, core: &Core, l: &Lay) {
-        let mut y = if self.island_on() { 52.0 } else { 12.0 };
-        for (i, t) in core.toasts.iter().enumerate() {
-            let age = t.born.elapsed().as_secs_f32();
-            let life = if t.tone == Tone::Bad { 6.0 } else { 3.5 };
-            let k = ease((age / 0.35).min(1.0)) * ((life - age) / 0.35).clamp(0.0, 1.0);
-            let (c, name) = match t.tone {
-                Tone::Info => (self.t.primary, "info"),
+        let t = self.t;
+        let (right, mut bottom, most) = if self.mini {
+            (l.w - 10.0, l.h - 10.0, l.w - 20.0)
+        } else if self.full {
+            (l.w - 24.0, l.h - 24.0, 380.0)
+        } else {
+            (l.w - 20.0, l.bar.top() - 14.0, 380.0)
+        };
+        let measure = ctx.layer_painter(LayerId::background());
+        for m in core.toasts.iter().rev() {
+            let age = m.born.elapsed().as_secs_f32();
+            let life = if m.tone == Tone::Bad { 6.0 } else { 3.5 };
+            let kin = ease((age / 0.4).min(1.0));
+            let kout = smooth(((life - age) / 0.3).clamp(0.0, 1.0));
+            let (c, name) = match m.tone {
+                Tone::Info => (t.primary, "info"),
                 Tone::Good => (Color32::from_rgb(0x30, 0xD1, 0x58), "check"),
-                Tone::Warn => (Color32::from_rgb(0xFF, 0xD6, 0x0A), "warn"),
+                Tone::Warn => (Color32::from_rgb(0xFF, 0xB0, 0x20), "warn"),
                 Tone::Bad => (Color32::from_rgb(0xFF, 0x45, 0x3A), "close"),
             };
-            let p = ctx.layer_painter(LayerId::new(Order::Tooltip, Id::unique(("toast", i))));
-            let g = lay(&p, &t.text, &st(13.5, 500, Color32::WHITE).gap(0.1), 440.0, 2, None, Align::LEFT);
-            let w = g.size().x + 8.0 + 26.0 + 10.0 + 12.0 + 18.0 + 16.0;
-            let r = rr(l.w / 2.0 - w / 2.0, y - 30.0 * (1.0 - k), w, (g.size().y + 22.0).max(40.0));
-            y = r.bottom() + 8.0 + 30.0 * (1.0 - k);
-            shadow(&p, r, 20.0, 10.0, 30.0, 0.0, black(0.45 * k));
-            fill(&p, r, 20.0, black(k));
-            stroke(&p, r, 20.0, 1.0, white(0.1 * k));
-            let dot = pos2(r.left() + 21.0, r.center().y);
-            p.circle_filled(dot, 13.0, fade(c, 0.2 * k));
-            icon(&p, name, dot, 15.0, fade(c, k));
-            p.galley(pos2(dot.x + 23.0, r.center().y - g.size().y / 2.0), g, white(k));
-            // Ring that empties as the time runs out.
-            let rc = pos2(r.right() - 24.0, r.center().y);
-            p.circle_stroke(rc, 6.0, Stroke::new(2.0, white(0.14 * k)));
-            let f = (1.0 - age / life).clamp(0.0, 1.0);
-            let pts = (0..=24).map(|j| rc + Vec2::angled(-FRAC_PI_2 + TAU * f * j as f32 / 24.0) * 6.0).collect();
-            p.add(epaint::PathShape::line(pts, Stroke::new(2.0, fade(c, 0.8 * k))));
+            let style = st(14.0, 500, t.on);
+            let g = lay(&measure, &m.text, &style, most - 100.0, 3, Some(19.0), Align::LEFT);
+            let w = (g.size().x + 100.0).clamp(240.0_f32.min(most), most);
+            let h = (g.size().y + 30.0).max(58.0);
+            // Cards below that leave let the others slide down into their place.
+            let goal = bottom - h;
+            let y = ctx.animate_value_with_time(Id::unique(("toast-y", m.born)), goal, 0.28);
+            bottom -= (h + 10.0) * kout;
+            let x = right - w + 70.0 * (1.0 - kin) + 50.0 * (1.0 - kout);
+            let r = rr(x, y, w, h);
+            let born = m.born;
+            layer(ctx, &format!("toast-{born:?}"), Order::Tooltip, r, |ui| {
+                ui.multiply_opacity(kin * kout);
+                let hit = ui.interact(r, Id::unique(("toast", born)), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+                let hov = ctx.animate_bool_with_time(Id::unique(("toast-h", born)), hit.hovered(), 0.15);
+                let p = ui.painter();
+                shadow(p, r, 18.0, 10.0, 32.0, 0.0, black(if t.light { 0.18 } else { 0.45 }));
+                fill(p, r, 18.0, t.highest);
+                fill(p, r, 18.0, fade(c, 0.07 + 0.04 * hov));
+                stroke(p, r, 18.0, 1.0, mix(t.line, c, 0.25 + 0.25 * hov));
+                // The tone in a soft tile at the left.
+                let tile = Rect::from_center_size(pos2(r.left() + 31.0, r.center().y), Vec2::splat(36.0));
+                fill(p, tile, 12.0, fade(c, 0.18));
+                icon(p, name, tile.center(), 18.0, c);
+                p.galley(pos2(r.left() + 62.0, r.center().y - g.size().y / 2.0), g, t.on);
+                icon(p, "close", pos2(r.right() - 20.0, r.center().y), 13.0, fade(t.on_var, 0.35 + 0.65 * hov));
+                // Time left, as a line that shrinks toward the left.
+                let f = (1.0 - age / life).clamp(0.0, 1.0);
+                let track = rr(r.left() + 18.0, r.bottom() - 5.0, r.width() - 36.0, 2.5);
+                fill(p, track, 1.25, fade(t.on, 0.06));
+                fill(p, rr(track.left(), track.top(), track.width() * f, track.height()), 1.25, fade(c, 0.85));
+                if hit.clicked() {
+                    // Jump to the end of its life, so it still leaves with its animation.
+                    let end = std::time::Duration::from_secs_f32((life - 0.3).max(0.0));
+                    self.acts.push(Act::Core(Box::new(move |c: &mut Core| {
+                        if let Some(x) = c.toasts.iter_mut().find(|x| x.born == born) {
+                            x.born = std::time::Instant::now().checked_sub(end).unwrap_or(x.born);
+                        }
+                    })));
+                }
+            });
             ctx.request_repaint();
         }
     }

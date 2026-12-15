@@ -383,11 +383,18 @@ impl View {
             y += h;
         }
         if f.busy && f.songs.is_empty() {
-            // The logo breathes while results are on the way.
-            let k = 0.75 + 0.25 * (self.flow * 4.0).sin() as f32;
-            let c = pos2(a.center().x, y + 130.0);
-            shadow(ui.painter(), Rect::from_center_size(c, vec2(70.0, 34.0)), 12.0, 0.0, 40.0, 0.0, fade(NEON[1], 0.4 * k));
-            mark(ui.painter(), Rect::from_center_size(c, Vec2::splat(106.0)), (self.flow * 0.4) as f32);
+            // The logo breathes while results are on the way. It runs on the real clock, not the
+            // decoration one, so it still moves in Performance mode: it says the search is working.
+            let t = self.time as f32;
+            let k = 0.5 + 0.5 * (t * 3.2).sin();
+            let size = if self.calm { 106.0 } else { 100.0 + 10.0 * k };
+            let c = pos2(a.center().x, y + 120.0);
+            let p = ui.painter();
+            shadow(p, Rect::from_center_size(c, vec2(60.0 + 30.0 * k, 30.0 + 10.0 * k)), 14.0, 0.0, 44.0, 0.0, fade(NEON[1], 0.25 + 0.35 * k));
+            mark(p, Rect::from_center_size(c, Vec2::splat(size)), t * 0.7);
+            let dots = ".".repeat(1 + (t * 2.5) as usize % 3);
+            let w = line(p, "Searching...", &st(14.0, 500, self.t.on_var)).size().x;
+            text(p, pos2(c.x - w / 2.0, c.y + 82.0), Align2::LEFT_CENTER, &format!("Searching{dots}"), st(14.0, 500, fade(self.t.on_var, 0.6 + 0.4 * k)));
             ui.ctx().request_repaint();
             y += 260.0;
         } else if !f.busy && f.songs.is_empty() && f.albums.is_empty() {

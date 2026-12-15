@@ -1020,7 +1020,29 @@ impl View {
             let vol = if s.muted { 0.0 } else { s.volume };
             let wide = |s: &str| line(&p, s, &st(13.0, 600, Color32::WHITE)).size().x + 52.0;
             let (lw, qw) = (wide("Lyrics"), wide("Queue"));
+            // Hovering the volume opens it into a pill with a slider; the pills beside it make room.
+            let open_id = Id::unique("f-vol-open");
+            let was = ctx.data(|d| d.get_temp::<f32>(open_id)).unwrap_or(0.0);
+            let grow = 170.0;
+            // The icon stays under the pointer; the pill opens to the right.
             let left = cx - (71.0 + lw + 8.0 + qw) / 2.0;
+            let pill = rr(left, vy - 19.0, 38.0 + grow * was, 38.0);
+            let inside = ctx.pointer_hover_pos().is_some_and(|q| pill.expand(8.0).contains(q));
+            let held = was > 0.5 && ui.input(|i| i.pointer.primary_down());
+            let ko = ease(ctx.animate_bool_with_time(Id::unique("f-vol-k"), inside || held, 0.22));
+            ctx.data_mut(|d| d.insert_temp(open_id, ko));
+            let e = grow * ko;
+            if ko > 0.01 {
+                fill(&p, rr(left, vy - 19.0, 38.0 + e, 38.0), 19.0, white(0.1 * ko));
+                let mut c = ui.new_child(UiBuilder::new().max_rect(all).id_salt("f-vol-pill"));
+                c.multiply_opacity(ko);
+                if e > 100.0 {
+                    if let Some(v) = self.thin_slider(&c, rr(left + 46.0, vy - 8.0, e - 60.0, 16.0), "f-vol-slide", vol, Color32::WHITE) {
+                        self.core(move |c| c.set_volume(v));
+                    }
+                    text(c.painter(), pos2(left + 38.0 + e - 12.0, vy), Align2::RIGHT_CENTER, &format!("{:.0}%", vol * 100.0), st(12.0, 600, white(0.85)));
+                }
+            }
             let vc = pos2(left + 19.0, vy);
             let x = self.round(ui, Rect::from_center_size(vc, Vec2::splat(34.0)), "f-vol", if vol > 0.0 { "volume" } else { "muted" }, 18.0, white(0.16), Color32::WHITE);
             p.circle_stroke(vc, 19.0, Stroke::new(1.5, white(0.14)));
@@ -1036,15 +1058,15 @@ impl View {
             if x.on_hover_text(crate::tongue::say("Scroll to change the volume")).clicked() {
                 self.core(|c| c.mute());
             }
-            fill(&p, rr(left + 54.0, vy - 9.0, 1.0, 18.0), 0.0, white(0.22));
-            let x = self.stage_pill(ui, rr(left + 71.0, vy - 17.0, lw, 34.0), "f-lyrics", "Lyrics", kl, has, |p, at, c| {
+            fill(&p, rr(left + 54.0 + e, vy - 9.0, 1.0, 18.0), 0.0, white(0.22));
+            let x = self.stage_pill(ui, rr(left + 71.0 + e, vy - 17.0, lw, 34.0), "f-lyrics", "Lyrics", kl, has, |p, at, c| {
                 self.words_mark(p, at, c, kl);
             });
             let tip = if !has { "No lyrics for this song" } else if words { "Hide the lyrics" } else { "Show the lyrics" };
             if x.on_hover_text(crate::tongue::say(tip)).clicked() {
                 self.flip_lyrics(has);
             }
-            let x = self.stage_pill(ui, rr(left + 79.0 + lw, vy - 17.0, qw, 34.0), "f-queue", "Queue", kq, true, |p, at, c| icon(p, "up-next", at, 18.0, c));
+            let x = self.stage_pill(ui, rr(left + 79.0 + e + lw, vy - 17.0, qw, 34.0), "f-queue", "Queue", kq, true, |p, at, c| icon(p, "up-next", at, 18.0, c));
             if x.clicked() {
                 self.popup = if queue { Float::None } else { Float::Queue };
             }

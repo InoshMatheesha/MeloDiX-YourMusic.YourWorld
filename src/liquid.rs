@@ -233,7 +233,8 @@ impl View {
         #[cfg(feature = "tour")]
         crate::audit::seen(&key, r);
         let x = ui.interact(r, ui.scope_id().with(key), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
-        let (x0, x1) = (r.left() + KNOB, r.right() - KNOB);
+        // A track narrower than the knob would make clamp panic (min above max).
+        let (x0, x1) = (r.left() + KNOB, (r.right() - KNOB).max(r.left() + KNOB));
         let mut goal = egui::lerp(x0..=x1, v.clamp(0.0, 1.0));
         let mut out = None;
         let held = x.is_pointer_button_down_on();
@@ -243,7 +244,7 @@ impl View {
             && let Some(q) = x.interact_pointer_pos()
         {
             goal = q.x.clamp(x0, x1);
-            out = Some((goal - x0) / (x1 - x0));
+            out = Some((goal - x0) / (x1 - x0).max(1.0));
         }
         let s = self.knob(ui, x.id.with("k"), goal - r.left(), held);
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered() || held, 0.16);
@@ -304,9 +305,9 @@ impl View {
         let mut v = v.clamp(0.0, 1.0);
         let mut out = None;
         let held = x.is_pointer_button_down_on();
-        let (x0, x1) = (r.left() + 6.0, r.right() - 6.0);
+        let (x0, x1) = (r.left() + 6.0, (r.right() - 6.0).max(r.left() + 6.0));
         if held && let Some(q) = x.interact_pointer_pos() {
-            v = ((q.x - x0) / (x1 - x0)).clamp(0.0, 1.0);
+            v = ((q.x - x0) / (x1 - x0).max(1.0)).clamp(0.0, 1.0);
             out = Some(v);
         } else if x.hovered() {
             let d = ui.input(|i| i.smooth_scroll_delta.y);

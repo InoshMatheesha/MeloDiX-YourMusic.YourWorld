@@ -429,11 +429,6 @@ impl View {
         }
     }
 
-    // True while the island is on screen, so messages move below it.
-    pub fn island_on(&self) -> bool {
-        self.isle.size.x > 0.0
-    }
-
     pub fn island(&mut self, ctx: &Context, s: &Settings, w: f32, h: f32) {
         let u = state();
         let news = matches!(u.stage, Stage::Available | Stage::Loading(_) | Stage::Ready(_));
