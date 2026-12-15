@@ -443,28 +443,6 @@ pub fn radial_id(ctx: &Context, at: Vec2, size: Vec2, end: f32, c: Color32) -> T
     })
 }
 
-// The part of a circle that lies inside a rounded box.
-pub fn circle_in(p: &Painter, r: Rect, round: f32, c: Pos2, rad: f32, col: Color32) {
-    let n = 160;
-    let (x0, x1) = (r.left().max(c.x - rad), r.right().min(c.x + rad));
-    let mut m = Mesh::default();
-    for i in 0..=n {
-        let x = x0 + (x1 - x0) * i as f32 / n as f32;
-        let half = (rad * rad - (x - c.x).powi(2)).max(0.0).sqrt();
-        let in_x = (r.left() + round - x).max(x - r.right() + round).max(0.0);
-        let cut = round - (round * round - in_x * in_x).max(0.0).sqrt();
-        let top = (c.y - half).max(r.top() + cut);
-        m.colored_vertex(pos2(x, top), col);
-        m.colored_vertex(pos2(x, (c.y + half).min(r.bottom() - cut).max(top)), col);
-        if i < n {
-            let b = i * 2;
-            m.add_triangle(b, b + 1, b + 2);
-            m.add_triangle(b + 1, b + 2, b + 3);
-        }
-    }
-    p.add(m);
-}
-
 // Bright line along the top edge only.
 pub fn rim(p: &Painter, r: Rect, round: f32, c: Color32) {
     let clip = Rect::from_min_max(r.min, pos2(r.right(), r.top() + (round * 0.55).max(2.0)));

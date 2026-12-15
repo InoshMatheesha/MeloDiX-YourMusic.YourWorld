@@ -37,6 +37,16 @@ struct Form {
     found: usize,
     // Number for the next control, so each gets its own id.
     n: usize,
+    // The card the rows are going into.
+    group: Option<Group>,
+}
+
+// A card of settings. Its background is painted when it closes, at a place kept for it
+// before its rows, so it lies under them and fits them exactly.
+struct Group {
+    bg: egui::layers::ShapeIdx,
+    top: f32,
+    rows: usize,
 }
 
 impl Form {
@@ -47,16 +57,70 @@ impl Form {
         ok
     }
 
-    fn back(&self, v: &View, ui: &Ui, h: f32) -> Rect {
-        let r = rr(self.x, self.y, self.w, h);
-        fill(ui.painter(), r, 14.0, fade(v.t.container, 0.2));
-        r
+    // Starts a card here unless one is open.
+    fn open(&mut self, ui: &Ui) {
+        if self.group.is_none() {
+            let bg = ui.painter().add(Shape::Noop);
+            self.group = Some(Group { bg, top: self.y, rows: 0 });
+            self.y += 8.0;
+        }
     }
 
+    // One more row in the card: a thin line parts it from the row above.
+    fn row(&mut self, v: &View, ui: &Ui) {
+        self.open(ui);
+        let g = self.group.as_mut().unwrap();
+        if g.rows > 0 {
+            let y = self.y - 3.0;
+            ui.painter().line_segment([pos2(self.x + 16.0, y), pos2(self.x + self.w - 16.0, y)], Stroke::new(1.0, fade(v.t.on, 0.07)));
+        }
+        g.rows += 1;
+    }
+
+    // Ends the card and paints it under its rows.
+    fn close(&mut self, v: &View, ui: &Ui) {
+        if let Some(g) = self.group.take() {
+            let r = Rect::from_min_max(pos2(self.x, g.top), pos2(self.x + self.w, self.y + 2.0));
+            let round = CornerRadius::same(20);
+            ui.painter().set(
+                g.bg,
+                Shape::Vec(vec![
+                    Shape::Rect(epaint::RectShape::filled(r, round, fade(v.t.container, 0.26))),
+                    Shape::Rect(epaint::RectShape::stroke(r, round, Stroke::new(1.0, fade(v.t.on, 0.07)), StrokeKind::Inside)),
+                ]),
+            );
+            self.y += 18.0;
+        }
+    }
+
+    fn back(&mut self, v: &View, ui: &Ui, h: f32) -> Rect {
+        self.row(v, ui);
+        let r = rr(self.x, self.y - 3.0, self.w, h + 6.0);
+        // A soft light under the row the mouse is on.
+        if ui.rect_contains_pointer(r) {
+            fill(ui.painter(), r.shrink2(vec2(6.0, 0.0)), 14.0, v.t.veil(0.025));
+        }
+        rr(self.x, self.y, self.w, h)
+    }
+
+    // A new card with its name at the top.
     fn title(&mut self, v: &View, ui: &Ui, s: &str) {
+        self.close(v, ui);
         if self.q.is_empty() {
-            text(ui.painter(), pos2(self.x - 6.0, self.y + 12.0), Align2::LEFT_CENTER, s, st(16.15, 500, fade(v.t.on_var, 0.7)).gap(0.5));
-            self.y += 39.0;
+            self.open(ui);
+            let p = ui.painter();
+            fill(p, rr(self.x + 18.0, self.y + 6.0, 3.5, 17.0), 1.75, v.t.primary);
+            text(p, pos2(self.x + 31.0, self.y + 14.5), Align2::LEFT_CENTER, s, st(15.4375, 600, v.t.on).gap(0.2));
+            self.y += 34.0;
+        }
+    }
+
+    // A name over things that carry their own cards.
+    fn heading(&mut self, v: &View, ui: &Ui, s: &str) {
+        self.close(v, ui);
+        if self.q.is_empty() {
+            text(ui.painter(), pos2(self.x + 4.0, self.y + 12.0), Align2::LEFT_CENTER, s, st(15.4375, 600, fade(v.t.on_var, 0.85)).gap(0.2));
+            self.y += 36.0;
         }
     }
 
@@ -221,6 +285,7 @@ impl Form {
         if !self.wants(name, desc) {
             return false;
         }
+        self.row(v, ui);
         text(ui.painter(), pos2(self.x + 16.0, self.y + 21.0), Align2::LEFT_CENTER, name, st(15.4375, 400, v.t.on));
         self.y += 40.0;
         if !desc.is_empty() {
@@ -247,15 +312,20 @@ impl View {
         let key = format!("set-{}", self.set_tab);
         self.scrolled(ui, area, Rect::from_min_max(pos2(px - 6.0, clip.top()), clip.max), &key, Some(r.right() - 5.0), |v, ui, y| {
             let q = v.set_query.trim().to_lowercase();
-            let mut f = Form { x: px + 6.0, w: pw - 12.0, y, q, found: 0, n: 0 };
-            let head = if f.q.is_empty() { (TABS[v.set_tab].1, TABS[v.set_tab].2, TABS[v.set_tab].3.to_string()) } else { ("Search", "search", format!("Settings that match \"{}\"", v.set_query.trim())) };
-            v.settings_hero(ui, rr(px, y, pw, 121.5), head.0, head.1, &head.2);
-            f.y += 145.5;
+            // One readable column: on wide windows the controls stay near their names.
+            let cw = (pw - 12.0).min(880.0);
+            let mut f = Form { x: px + 6.0 + (pw - 12.0 - cw) / 2.0, w: cw, y, q, found: 0, n: 0, group: None };
+            // The menu already names the page; the header says what is in it.
+            let (ic, lead) = if f.q.is_empty() { (TABS[v.set_tab].2, TABS[v.set_tab].3.to_string()) } else { ("search", format!("Settings that match \"{}\"", v.set_query.trim())) };
+            v.settings_lead(ui, pos2(f.x, y), f.w, ic, &lead);
+            f.y += 58.0;
             if f.q.is_empty() {
                 v.settings_tab(ui, core, &mut f, v.set_tab);
+                f.close(v, ui);
             } else {
                 for i in 0..TABS.len() - 1 {
                     v.settings_tab(ui, core, &mut f, i);
+                    f.close(v, ui);
                 }
                 if f.found == 0 {
                     text(ui.painter(), pos2(px + pw / 2.0, f.y + 60.0), Align2::CENTER_CENTER, "No settings found", st(15.4, 400, v.t.outline));
@@ -311,20 +381,16 @@ impl View {
         660.0
     }
 
-    fn settings_hero(&self, ui: &Ui, r: Rect, name: &str, ic: &str, desc: &str) {
+    // The line at the top of the pane: what this page holds, with its mark, over a
+    // hairline that starts with a short stroke of the accent color.
+    fn settings_lead(&self, ui: &Ui, at: Pos2, w: f32, ic: &str, lead: &str) {
         let p = ui.painter();
-        fill(p, r, 28.0, fade(self.t.container, 0.2));
-        radial(p, r, 28.0, vec2(1.0, 0.0), vec2(1.2, 1.4), 0.6, fade(self.t.primary, 0.26));
-        // The big quiet circle at the right.
-        circle_in(p, r, 28.0, pos2(r.right() - 56.0, r.top() + 40.0), 123.0, fade(self.t.primary, 0.08));
-        let b = rr(r.left() + 24.0, r.center().y - 32.0, 64.0, 64.0);
-        shadow(p, b, 22.0, 8.0, 24.0, 0.0, fade(self.t.primary, 0.3));
-        fill(p, b, 22.0, self.t.primary);
-        icon(p, ic, b.center(), 30.0, self.t.on_primary);
-        let x = r.left() + 106.0;
-        text(p, pos2(x, r.top() + 30.5), Align2::LEFT_CENTER, "SETTINGS", st(13.0625, 700, self.t.primary).gap(1.3));
-        text(p, pos2(x, r.top() + 58.5), Align2::LEFT_CENTER, name, st(30.875, 700, self.t.on));
-        text_dots(p, pos2(x, r.top() + 80.0), r.right() - x - 16.0, desc, st(15.4375, 400, self.t.on_var));
+        let b = rr(at.x + 4.0, at.y + 4.0, 34.0, 34.0);
+        fill(p, b, 11.0, fade(self.t.primary, 0.16));
+        icon(p, ic, b.center(), 18.0, self.t.primary);
+        text_dots(p, pos2(b.right() + 14.0, b.center().y - 10.0), w - 60.0, lead, st(16.0, 500, self.t.on_var));
+        fill(p, rr(at.x + 4.0, at.y + 48.0, w - 8.0, 1.0), 0.5, fade(self.t.on, 0.07));
+        fill(p, rr(at.x + 4.0, at.y + 47.5, 56.0, 2.0), 1.0, self.t.primary);
     }
 
     fn settings_tab(&mut self, ui: &Ui, core: &Core, f: &mut Form, tab: usize) {
@@ -343,6 +409,7 @@ impl View {
 
     fn set_interface(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
         let s = &core.lib.settings;
+        f.title(self, ui, "Size");
         if let Some(v) = f.slide(self, ui, "UI scale", s.ui_scale, 70.0, 150.0, 5.0, "%", &[(0.0, "Compact"), (0.375, "Default"), (1.0, "Large")]) {
             self.set(move |s| s.ui_scale = v);
         }
@@ -350,6 +417,7 @@ impl View {
             self.set(move |s| s.font_scale = v);
         }
         let names: Vec<&str> = tongue::LANGS.iter().map(|l| l.1).collect();
+        f.title(self, ui, "Language");
         if let Some(i) = f.choose(self, ui, "Interface language", "Translated online once, then kept on this computer", &names, tongue::LANGS.iter().position(|l| l.0 == s.lang).unwrap_or(0)) {
             self.set(move |s| s.lang = tongue::LANGS[i].0.into());
         }
@@ -361,6 +429,7 @@ impl View {
             });
         }
         let fonts = ["google", "sf", "system"];
+        f.title(self, ui, "Look");
         if let Some(i) = f.choose(self, ui, "Interface font", "SF Pro is loaded from fonts.cdnfonts.com when selected", &["Google Sans", "SF Pro", "System"], fonts.iter().position(|p| *p == s.font).unwrap_or(0)) {
             self.set(move |s| s.font = fonts[i].into());
         }
@@ -368,6 +437,7 @@ impl View {
             self.set(move |s| s.icon_pack = packs::PACKS[i].0.into());
         }
         let pos = ["left", "middle", "right"];
+        f.title(self, ui, "Search");
         if let Some(i) = f.choose(self, ui, "Position of searchbar", "", &["Left", "Middle", "Right"], pos.iter().position(|p| *p == s.search_pos).unwrap_or(1)) {
             self.set(move |s| s.search_pos = pos[i].into());
         }
@@ -375,6 +445,7 @@ impl View {
         if let Some(i) = f.choose(self, ui, "Search engine", "Where songs are searched", &["All sources", "YouTube", "YouTube Music", "SoundCloud"], eng.iter().position(|p| *p == s.engine).unwrap_or(0)) {
             self.set(move |s| s.engine = eng[i].into());
         }
+        f.title(self, ui, "Layout");
         if f.toggle(self, ui, "Collapse sidebar", "Show only the icons", s.sidebar_collapsed) {
             self.set(|s| s.sidebar_collapsed ^= true);
         }
@@ -402,8 +473,8 @@ impl View {
         let s = &core.lib.settings;
         let p = ui.painter();
         if f.wants("Appearance", "theme light dark black grey system album classic") {
-            let gw = f.w + 12.0;
-            let x = f.x - 6.0;
+            let gw = f.w;
+            let x = f.x;
             let w = (gw - 38.0 - 28.0) / 3.0;
             // Cards are as tall as their preview and longest note, so wide windows leave no empty floor.
             let desc = PRESETS.iter().map(|q| lay(p, q.2, &st(14.25, 400, self.t.on_var), w - 30.0, 3, Some(19.95), Align::LEFT).size().y).fold(0.0, f32::max);
@@ -421,6 +492,7 @@ impl View {
             }
             f.y += 80.0 + rows * (ch + 14.0);
         }
+        f.title(self, ui, "Player bar");
         if f.label(self, ui, "Player bar", "A glass bar that floats over the bottom edge, or one along the whole width") {
             const B: [(&str, &str); 2] = [("float", "Floating"), ("full", "Full width")];
             let (t, now) = (self.t, s.bar.clone());
@@ -428,6 +500,7 @@ impl View {
                 self.set(move |s| s.bar = B[i].0.into());
             }
         }
+        f.title(self, ui, "Color");
         if f.label(self, ui, "Palette style", "How strongly the accent colors the app") {
             let (t, now) = (self.t, s.palette.clone());
             let looks: Vec<Theme> = PALETTES.iter().map(|q| Theme::new(&Settings { palette: q.0.into(), ..s.clone() }, None, false)).collect();
@@ -487,6 +560,7 @@ impl View {
         if f.toggle(self, ui, "Tint background", "Mix the accent color into the panels", s.tint_bg) {
             self.set(|s| s.tint_bg ^= true);
         }
+        f.title(self, ui, "Readability");
         if f.toggle(self, ui, "High contrast text", "Brighter names and descriptions", s.contrast) {
             self.set(|s| s.contrast ^= true);
         }
@@ -532,6 +606,7 @@ impl View {
 
     fn set_banners(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
         let s = &core.lib.settings;
+        f.title(self, ui, "Song panel banner");
         if f.toggle(self, ui, "Enable banners", "Show the cover art behind the song panel", s.banner_on) {
             self.set(|s| s.banner_on ^= true);
         }
@@ -558,6 +633,7 @@ impl View {
         }
         let now = if s.bg_media.is_empty() { "Shown behind the whole window".to_string() } else { file(&s.bg_media) };
         let back = if s.bg_media.is_empty() { "" } else { "Remove" };
+        f.title(self, ui, "Window background");
         match f.pair(self, ui, "Background media", &now, "Choose file", back) {
             Some(0) => self.acts.push(Act::Pick(6)),
             Some(_) => self.set(|s| s.bg_media.clear()),
@@ -579,6 +655,7 @@ impl View {
 
     fn set_tracks(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
         let s = &core.lib.settings;
+        f.title(self, ui, "Playback");
         if f.toggle(self, ui, "Song only", "Skip story intros, skits and talking in music videos, so you only hear the song", s.song_only) {
             self.set(|s| s.song_only ^= true);
         }
@@ -589,6 +666,7 @@ impl View {
                 c.touch();
             });
         }
+        f.title(self, ui, "Search & library");
         if f.toggle(self, ui, "Show artists in search", "The best matching artist on top of the results", s.search_artists) {
             self.set(|s| s.search_artists ^= true);
         }
@@ -601,6 +679,7 @@ impl View {
         if f.label(self, ui, "Blocked artists & tracks", "Blocked items are hidden from recommendations and auto-skipped") {
             self.blocked(ui, core, f);
         }
+        f.title(self, ui, "Sound");
         if f.toggle(self, ui, "Save sound settings", "Automatically save High Quality, effects and the equalizer", s.persist_sound) {
             self.set(|s| s.persist_sound ^= true);
         }
@@ -625,6 +704,7 @@ impl View {
                 c.touch();
             });
         }
+        f.title(self, ui, "Lyrics & player");
         if let Some(i) = f.choose(self, ui, "Lyrics highlight", "Color the sung part word by word or by line", &["Word by word", "Line by line"], (s.lyrics_mode != "word") as usize) {
             self.set(move |s| s.lyrics_mode = ["word", "line"][i].into());
         }
@@ -715,6 +795,7 @@ impl View {
         if on && let Some(v) = f.slide(self, ui, "Visualizer opacity", s.viz_opacity, 10.0, 100.0, 5.0, "%", &[(0.0, "10%"), (0.8333, "Default"), (1.0, "100%")]) {
             self.set(move |s| s.viz_opacity = v);
         }
+        f.title(self, ui, "Full screen");
         if f.toggle(self, ui, "Visualizer in full screen", "The cover turns like a record with the music moving around it", s.kara_viz) {
             self.set(|s| s.kara_viz ^= true);
         }
@@ -765,6 +846,7 @@ impl View {
     fn set_links(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
         let s = &core.lib.settings;
         let state = if !s.discord { "Off" } else if discord::connected() { "Connected" } else { "Waiting for Discord to open" };
+        f.title(self, ui, "Discord");
         if f.toggle(self, ui, "Discord Rich Presence", state, s.discord) {
             self.core(|c| {
                 c.lib.settings.discord ^= true;
@@ -780,12 +862,14 @@ impl View {
         }
         let fm = &s.lastfm;
         let label = if fm.session.is_empty() { "Connect" } else { "Configure" };
+        f.title(self, ui, "Last.fm");
         if f.action(self, ui, "lastfm", "Last.fm Scrobbling", &core.fm_state(), label) {
             self.sheet = Some(Sheet::fm(fm));
         }
         if !fm.session.is_empty() && f.toggle(self, ui, "Scrobble to Last.fm", "Send the songs you play to your Last.fm profile", fm.on) {
             self.set(|s| s.lastfm.on ^= true);
         }
+        f.title(self, ui, "Import playlists");
         for (svc, ic) in [(Service::Spotify, "spotify"), (Service::YouTube, "youtube"), (Service::YtMusic, "yt-music"), (Service::SoundCloud, "soundcloud"), (Service::Apple, "apple"), (Service::Yandex, "yandex")] {
             if f.service(self, ui, ic, svc.name(), "Import") {
                 self.sheet = Some(Sheet::import(svc));
@@ -800,6 +884,7 @@ impl View {
             b if b >= 1 << 20 => format!("{:.1} MB", b as f64 / (1u64 << 20) as f64),
             b => format!("{} KB", b / 1024),
         };
+        f.title(self, ui, "Cache");
         if f.action(self, ui, "brush", "Clear cache", &format!("Streamed songs, covers and lyrics - {}", size(core.sizes.0)), "Clear") {
             self.ask(Dialog::ClearCache);
         }
@@ -813,6 +898,7 @@ impl View {
             (true, false) => ("ffmpeg is missing: downloads stay M4A and video banners do not play".into(), "Install"),
             _ => ("yt-dlp plays songs, ffmpeg converts downloads".into(), "Install"),
         };
+        f.title(self, ui, "Tools");
         if f.action(self, ui, "tool", "Required tools", &tools, label) && part == 255 {
             let ctx = ui.ctx().clone();
             self.core(|c| {
@@ -825,6 +911,7 @@ impl View {
                 })
             });
         }
+        f.title(self, ui, "Downloads");
         if f.action(self, ui, "tray-down", "Offline library", &format!("{} tracks ({})", core.lib.downloads.len(), size(core.sizes.1)), "Open") {
             self.acts.push(Act::Open(Page::Downloads));
         }
@@ -835,6 +922,7 @@ impl View {
         if let Some(i) = f.choose(self, ui, "Download format", "", &["MP3", "M4A", "FLAC", "Opus"], D.iter().position(|d| *d == s.download_format).unwrap_or(0)) {
             self.set(move |s| s.download_format = D[i].into());
         }
+        f.title(self, ui, "Music on this computer");
         if f.toggle(self, ui, "Show music from this device", "Add the audio files in these folders to the Library", s.scan_on) {
             self.core(|c| {
                 c.lib.settings.scan_on ^= true;
@@ -865,6 +953,7 @@ impl View {
             }
             f.y += 64.0;
         }
+        f.title(self, ui, "Backup");
         if f.action(self, ui, "tray-up", "Export all playlists (JSON)", "Backup all playlists to a JSON file", "Export") {
             self.acts.push(Act::Pick(3));
         }
@@ -896,10 +985,11 @@ impl View {
         if f.toggle(self, ui, "Allow multiple instances", "Off: opening Melodix again just brings the running window forward. Applies after restart", s.multi) {
             self.set(|s| s.multi ^= true);
         }
-        f.title(self, ui, "Updates");
+        f.heading(self, ui, "Updates");
         if f.wants("Updates", "check for a new version") {
-            f.y += self.update_card(ui, pos2(f.x - 6.0, f.y), f.w + 12.0) + 24.0;
+            f.y += self.update_card(ui, pos2(f.x, f.y), f.w) + 18.0;
         }
+        f.title(self, ui, "Automatic updates");
         if f.toggle(self, ui, "Check for updates automatically", "Look for a new version shortly after launch and every few hours", s.update_auto) {
             self.set(|s| s.update_auto ^= true);
         }
@@ -916,18 +1006,21 @@ impl View {
 
     fn set_advanced(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
         let s = &core.lib.settings;
+        f.title(self, ui, "Speed & motion");
         if f.toggle(self, ui, "Performance mode", "For slower computers: no glass, visualizer, blur or moving banners, and 30 frames a second", s.perf) {
             self.set(|s| s.perf ^= true);
         }
         if !s.perf && f.toggle(self, ui, "Reduce motion", "The highlight, sliders and covers change without moving", s.reduce_motion) {
             self.set(|s| s.reduce_motion ^= true);
         }
+        f.title(self, ui, "Player bar");
         if f.toggle(self, ui, "Auto-hide timeline timestamps", "Fade out current time and duration on the player bar", s.autohide_time) {
             self.set(|s| s.autohide_time ^= true);
         }
         if let Some(v) = f.slide(self, ui, "Interface opacity", s.ui_alpha, 20.0, 100.0, 5.0, "%", &[(0.0, "Default"), (1.0, "100%")]) {
             self.set(move |s| s.ui_alpha = v);
         }
+        f.title(self, ui, "Reset");
         if f.action(self, ui, "refresh", "Reset interface", "Put scale, theme and layout back to how they started", "Reset") {
             self.set(|s| {
                 let d = Settings::default();
@@ -972,11 +1065,11 @@ impl View {
         if f.q.is_empty() {
             self.about_record(&p, rr(f.x, f.y, f.w, 232.0), live);
             f.y += 256.0;
-            f.title(self, ui, "Signal path");
+            f.heading(self, ui, "Signal path");
             self.about_signal(&p, core, rr(f.x, f.y, f.w, 132.0));
             f.y += 156.0;
 
-            f.title(self, ui, "Your world so far");
+            f.heading(self, ui, "Your world so far");
             let rows = core.top_rows("all");
             let plays: u64 = rows.iter().map(|r| r.1).sum();
             let secs: f64 = rows.iter().map(|r| r.2).sum();
@@ -990,7 +1083,7 @@ impl View {
             }
             f.y += 110.0;
 
-            f.title(self, ui, "Built on");
+            f.heading(self, ui, "Built on");
             let parts = [
                 ("Rust", "The language of the whole app", "https://www.rust-lang.org"),
                 ("egui", "Draws every pixel you see", "https://github.com/emilk/egui"),
@@ -1017,6 +1110,7 @@ impl View {
             f.y += 168.0;
         }
         const REPO: &str = "https://github.com/InoshMatheesha/MeloDiX-YourMusic.YourWorld";
+        f.title(self, ui, "Links");
         if f.action(self, ui, "h-globe", "Website", "getmelodix.vercel.app", "Open") {
             let _ = open::that_detached("https://getmelodix.vercel.app");
         }

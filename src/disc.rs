@@ -8,13 +8,12 @@ use egui::epaint::{Mesh, PathShape, Vertex};
 use egui::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-pub const STYLES: [(&str, &str); 7] = [
+pub const STYLES: [(&str, &str); 6] = [
     ("halo", "Halo bars"),
-    ("aurora", "Aurora"),
+    ("aurora", "Liquid glow"),
     ("sun", "Sunburst"),
     ("dots", "Dot rings"),
     ("ripple", "Ripples"),
-    ("neon", "Neon ring"),
     ("stardust", "Stardust"),
 ];
 
@@ -86,11 +85,15 @@ impl Disc {
         ease(&mut self.bass, raw, 35.0, 7.0);
         self.avg += (self.bass - self.avg) * (1.0 - (-dt * 1.5).exp());
 
-        // Beats send out ripples.
+        // Beats send out ripples; without a clear beat a soft one goes out now and then,
+        // like a heartbeat, so the room never stands still while music plays.
         self.cool -= dt;
-        if playing && self.cool <= 0.0 && self.bass > self.avg * 1.25 + 0.06 {
-            self.ripples.push((0.0, ((self.bass - self.avg) * 1.5).min(0.6) + 0.4));
-            self.cool = 0.22;
+        if playing && self.cool <= 0.0 && self.bass > self.avg * 1.15 + 0.03 {
+            self.ripples.push((0.0, ((self.bass - self.avg) * 2.0).min(0.6) + 0.4));
+            self.cool = 0.2;
+        } else if playing && self.cool <= -0.9 {
+            self.ripples.push((0.0, 0.35));
+            self.cool = 0.2;
         }
         for r in self.ripples.iter_mut() {
             r.0 += dt;
@@ -162,11 +165,6 @@ impl Disc {
         Self::sample(&self.vals, i as f32, n)
     }
 
-    // Averaged with its neighbours, for the soft shapes.
-    fn soft(&self, i: usize, n: usize) -> f32 {
-        (-2..=2).map(|o| Self::sample(&self.vals, i as f32 + o as f32, n) * [0.1, 0.2, 0.4, 0.2, 0.1][(o + 2) as usize]).sum()
-    }
-
     fn at_angle(&self, a: f32) -> f32 {
         let n = HALF * 2;
         Self::sample(&self.vals, ((a + FRAC_PI_2) / TAU).rem_euclid(1.0) * n as f32 - 0.5, n)
@@ -184,27 +182,43 @@ impl Disc {
         let c = g.c;
         match style {
             "aurora" => {
+                // Liquid glow: a soft shape that swells with the music and breathes when it is
+                // quiet. Two layers turn against each other; the inner one is lighter.
                 let (h, s, _) = to_hsl(g.accent);
-                let n = 120;
-                for l in 0..3 {
-                    let col = hsl(h - 40.0 + 40.0 * l as f32, s.max(0.55), 0.62);
-                    let dir = if l % 2 == 0 { 1.0 } else { -1.0 };
-                    let rot = g.t * 0.07 * dir * (1.0 + l as f32 * 0.4) + l as f32 * 0.9;
-                    let scale = 1.05 - 0.25 * l as f32;
+                let n = 180;
+                // A wide, gentle average, so the edge stays round instead of jagged.
+                let calm = |i: usize| -> f32 {
+                    let (mut sum, mut wt) = (0.0, 0.0);
+                    for o in -8i32..=8 {
+                        let k = 9.0 - o.abs() as f32;
+                        sum += self.at((i as i32 + o).rem_euclid(n as i32) as usize, n) * k;
+                        wt += k;
+                    }
+                    sum / wt
+                };
+                let vals: Vec<f32> = (0..n).map(calm).collect();
+                for l in 0..2 {
+                    let lf = l as f32;
+                    let col = hsl(h - 22.0 + 44.0 * lf, s.max(0.5), 0.6 + 0.12 * lf);
+                    let rot = g.t * if l == 0 { 0.05 } else { -0.08 };
+                    let scale = [1.0, 0.58][l];
                     let mut m = Mesh::default();
                     let mut edge = Vec::with_capacity(n);
                     for i in 0..n {
-                        let d = Vec2::angled(Self::angle(i, n) + rot);
-                        let out = c + d * (g.rad + 4.0 + g.reach * scale * self.soft(i, n));
-                        m.colored_vertex(c + d * (g.rad - 2.0), a(col, 0.42));
-                        m.colored_vertex(out, a(col, 0.0));
+                        let ang = Self::angle(i, n);
+                        let breathe = 3.0 * (g.t * 1.4 + ang * 3.0 + lf * 2.0).sin();
+                        let d = Vec2::angled(ang + rot);
+                        let out = c + d * (g.rad + 6.0 + breathe + g.reach * scale * vals[i]);
+                        m.colored_vertex(c + d * (g.rad - 2.0), a(col, 0.5));
+                        m.colored_vertex(out, a(col, 0.14));
                         edge.push(out);
                         let (i0, i1) = (i as u32 * 2, ((i + 1) % n) as u32 * 2);
                         m.add_triangle(i0, i0 + 1, i1 + 1);
                         m.add_triangle(i0, i1 + 1, i1);
                     }
                     p.add(m);
-                    p.add(PathShape::closed_line(edge, Stroke::new(1.2, a(mix(col, Color32::WHITE, 0.3), 0.3))));
+                    p.add(PathShape::closed_line(edge.clone(), Stroke::new(9.0, a(col, 0.1))));
+                    p.add(PathShape::closed_line(edge, Stroke::new(2.0, a(mix(col, Color32::WHITE, 0.35), 0.9))));
                 }
             }
             "sun" => {
@@ -217,7 +231,7 @@ impl Disc {
                     let long = if i % 2 == 0 { 1.0 } else { 0.62 };
                     let ang = Self::angle(i, n) + rot;
                     let base = g.rad + 6.0;
-                    let tip = base + 6.0 + g.reach * 1.25 * v * long;
+                    let tip = base + 6.0 + g.reach * 1.1 * v * long;
                     let at = m.vertices.len() as u32;
                     m.colored_vertex(c + Vec2::angled(ang - w) * base, a(g.glow, 0.5 + 0.45 * v));
                     m.colored_vertex(c + Vec2::angled(ang + w) * base, a(g.glow, 0.5 + 0.45 * v));
@@ -242,27 +256,19 @@ impl Disc {
                 }
             }
             "ripple" => {
+                // Each beat sends a bright ring out over the room; it widens, thins and fades.
+                let far = g.room * 1.25;
                 for &(age, power) in &self.ripples {
                     let q = age / RIPPLE;
-                    let r = g.rad + 6.0 + (g.room * 1.4 - g.rad) * (1.0 - (1.0 - q).powi(3));
-                    p.circle_stroke(c, r, Stroke::new(1.0 + 3.0 * (1.0 - q), a(g.glow, (1.0 - q).powi(2) * 0.75 * power)));
+                    let r = g.rad + 8.0 + (far - g.rad) * (1.0 - (1.0 - q).powi(3));
+                    let life = (1.0 - q).powf(1.6) * power;
+                    p.circle_stroke(c, r, Stroke::new(10.0 * (1.0 - q) + 2.0, a(g.glow, 0.12 * life)));
+                    p.circle_stroke(c, r, Stroke::new(1.5 + 2.5 * (1.0 - q), a(mix(g.glow, Color32::WHITE, 0.4), 0.9 * life)));
                 }
-                let n = 144;
-                let pts: Vec<Pos2> = (0..n).map(|i| c + Vec2::angled(Self::angle(i, n) + self.turn) * (g.rad + 7.0 + g.reach * 0.45 * self.soft(i, n))).collect();
-                p.add(PathShape::closed_line(pts.clone(), Stroke::new(6.0, a(g.glow, 0.12))));
-                p.add(PathShape::closed_line(pts, Stroke::new(2.0, a(mix(g.glow, Color32::WHITE, 0.4), 0.85))));
-            }
-            "neon" => {
-                let (h, s, _) = to_hsl(g.accent);
-                let n = 144;
-                for (l, (scale, spin, hue)) in [(0.95, 0.1, 0.0), (0.6, -0.13, 50.0)].into_iter().enumerate() {
-                    let col = hsl(h + hue, s.max(0.6), 0.62);
-                    let shift = l * n / 2;
-                    let pts: Vec<Pos2> = (0..n).map(|i| c + Vec2::angled(Self::angle(i, n) + g.t * spin) * (g.rad + 10.0 + g.reach * scale * self.soft((i + shift) % n, n))).collect();
-                    p.add(PathShape::closed_line(pts.clone(), Stroke::new(10.0, a(col, 0.07))));
-                    p.add(PathShape::closed_line(pts.clone(), Stroke::new(5.0, a(col, 0.18))));
-                    p.add(PathShape::closed_line(pts, Stroke::new(1.8, a(mix(col, Color32::WHITE, 0.5), 0.95))));
-                }
+                // The ring the beats leave from: it thickens and brightens with the bass.
+                let w = 2.0 + 7.0 * self.bass;
+                p.circle_stroke(c, g.rad + 8.0, Stroke::new(w + 10.0, a(g.glow, 0.1 + 0.15 * self.bass)));
+                p.circle_stroke(c, g.rad + 8.0, Stroke::new(w, a(mix(g.glow, Color32::WHITE, 0.3), 0.55 + 0.4 * self.bass)));
             }
             "stardust" => {
                 let col = mix(g.glow, Color32::WHITE, 0.45);
@@ -311,7 +317,7 @@ impl View {
 
         let c = art.center();
         let room = art.width() / 2.0;
-        let rad = room * 0.78 * (1.0 + 0.025 * d.bass);
+        let rad = room * 0.76 * (1.0 + 0.025 * d.bass);
         let got = pic(&ctx, url, Look::Square(px(&ctx, big)));
         let accent = got.map(|g| g.2).unwrap_or(NEON[1]);
         let glow = mix(accent, Color32::WHITE, 0.35);
@@ -321,7 +327,7 @@ impl View {
         shadow_solid(p, disc, rad, 0.0, 70.0 + 50.0 * d.bass, 6.0, fade(accent, 0.28 + 0.35 * d.bass));
         shadow_solid(p, disc, rad, 18.0, 50.0, 0.0, black(0.4));
 
-        let mut g = Ring { c, rad, room, reach: room - rad + room * 0.16, accent, glow, t: self.flow as f32, k: 1.0 };
+        let mut g = Ring { c, rad, room, reach: room - rad + room * 0.02, accent, glow, t: self.flow as f32, k: 1.0 };
         let b = smooth(d.blend);
         if b < 1.0 {
             g.k = 1.0 - b;

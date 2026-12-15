@@ -5,9 +5,9 @@ use crate::model::Settings;
 use crate::theme::*;
 use egui::epaint::{Mesh, PathShape, RectShape};
 use egui::*;
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::PI;
 
-pub const STYLES: [(&str, &str); 8] = [("bars", "Bars"), ("liquid", "Liquid wave"), ("mirror", "Mirror"), ("peaks", "Peaks"), ("led", "LED"), ("neon", "Neon line"), ("aurora", "Aurora"), ("orbit", "Orbit")];
+pub const STYLES: [(&str, &str); 8] = [("bars", "Bars"), ("liquid", "Liquid wave"), ("mirror", "Mirror"), ("peaks", "Peaks"), ("led", "LED"), ("neon", "Neon line"), ("aurora", "Aurora"), ("orbit", "Pulse dots")];
 pub const COLORS: [(&str, &str); 3] = [("gradient", "Gradient"), ("solid", "Solid"), ("rainbow", "Rainbow")];
 
 // What has to be remembered between frames: falling caps and the liquid's springs.
@@ -195,26 +195,19 @@ impl View {
                 }
             }
             "orbit" => {
-                // Rays around a flat ring; the bass side slowly travels round it.
-                let o = r.center();
-                let (rx, ry) = ((w / 2.0 - h * 0.36).max(4.0), (h * 0.2).max(3.0));
-                let long = (h * 0.3).max(3.0);
-                let round = TAU * ((rx * rx + ry * ry) / 2.0).sqrt();
-                let rays = (round / 9.0).round().clamp(36.0, 140.0);
-                let ring: Vec<Pos2> = (0..=120).map(|i| o + vec2((i as f32 / 120.0 * TAU).cos() * rx, (i as f32 / 120.0 * TAU).sin() * ry)).collect();
-                let a = across.clone();
-                colored_line(p, ring, 1.0, move |x| fade(a(x), 0.35 * op));
-                let lw = (round / rays * 0.42).clamp(1.2, 3.0);
-                for k in 0..rays as usize {
-                    let u = k as f32 / rays;
-                    let (sa, ca) = (t * 0.35 + u * TAU).sin_cos();
-                    let side = 1.0 - (2.0 * u - 1.0).abs();
-                    let e = val((n / 2 + (side * (n / 2 - 1) as f32) as usize).min(n - 1));
-                    let d = vec2(ca / rx, sa / ry).normalized();
-                    let q = o + vec2(ca * rx, sa * ry);
-                    let len = 0.8 + e * long;
-                    let col = fade(across(q.x), op);
-                    p.line_segment([q - d * len * 0.25, q + d * len], Stroke::new(lw, col));
+                // Pulse dots: a row of lights on the middle line; each swells and brightens
+                // with its band, with a soft halo around the loud ones.
+                let cy = r.center().y;
+                let big = (cell * 0.5).min(h * 0.5);
+                for i in 0..n {
+                    let v = val(i);
+                    let x = r.left() + (i as f32 + 0.5) * cell;
+                    let rad = (big * (0.22 + 0.78 * v)).max(1.2);
+                    let col = across(x);
+                    if v > 0.15 {
+                        p.circle_filled(pos2(x, cy), rad * 1.9, fade(col, 0.16 * v * op));
+                    }
+                    p.circle_filled(pos2(x, cy), rad, fade(col, (0.4 + 0.6 * v) * op));
                 }
             }
             style => {

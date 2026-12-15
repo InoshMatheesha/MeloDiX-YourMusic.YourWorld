@@ -232,6 +232,25 @@ const STEPS: &[Step] = &[
         let _ = v;
         c.lib.settings.viz_style = "orbit".into();
     }),
+    ("disc_halo", 3.0, |c, v| {
+        v.full = true;
+        c.lib.settings.kara_viz = true;
+        c.lib.settings.full_lyrics = false;
+        c.lib.settings.disc_style = "halo".into();
+    }),
+    ("disc_aurora", 2.5, |c, _| c.lib.settings.disc_style = "aurora".into()),
+    ("disc_sun", 2.5, |c, _| c.lib.settings.disc_style = "sun".into()),
+    ("disc_dots", 2.5, |c, _| c.lib.settings.disc_style = "dots".into()),
+    ("disc_ripple", 2.5, |c, _| c.lib.settings.disc_style = "ripple".into()),
+    ("disc_stardust", 2.5, |c, v| {
+        c.lib.settings.disc_style = "stardust".into();
+        let _ = v;
+    }),
+    ("disc_done", 0.5, |c, v| {
+        v.full = false;
+        c.lib.settings.full_lyrics = true;
+        c.lib.settings.disc_style = "halo".into();
+    }),
     ("media", 4.0, |c, _| {
         c.lib.settings.viz_style = "bars".into();
         let f = |n: &str| std::env::var(n).unwrap_or_default();
