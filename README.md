@@ -111,6 +111,7 @@ any external tools.
 - **Volume gain** - push past 100% when a track is mastered quietly.
 - **Audio output device** - send playback to a specific output.
 - **Live visualizer** - pick from `bars`, `liquid`, `mirror`, `peaks`, `LED`, `neon`, `aurora` and `orbit`. Each band of the music moves on its own (bass, vocals, highs), bars jump with the beat and settle smoothly, and colours come from your theme. Under **Settings → Tracks → Visualizer** you can set opacity, sensitivity and smoothness, plus the playbar visualizer's **height**, **gap**, **number of bars** and **colours** (*Gradient*, *Solid* or *Rainbow*).
+- **Full screen record** - in the full screen player the cover turns like a record with the music around it: *Halo bars*, *Aurora*, *Sunburst*, *Dot rings*, *Ripples*, *Neon ring* or *Stardust*, with a thin arc that shows how far into the song you are.
 
 ---
 
