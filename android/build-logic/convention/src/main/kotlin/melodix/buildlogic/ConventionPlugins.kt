@@ -14,7 +14,14 @@ import org.gradle.kotlin.dsl.dependencies
 class AndroidApplicationConventionPlugin : Plugin<Project> {
     override fun apply(target: Project) = with(target) {
         pluginManager.apply(libs.pluginId("android-application"))
-        extensions.configure<ApplicationExtension> { applyMelodixDefaults() }
+        extensions.configure<ApplicationExtension> {
+            applyMelodixDefaults()
+            // NewPipe Extractor calls Java APIs that Android only has from 13 on (such as
+            // URLEncoder.encode(String, Charset)); without desugaring Melodix crashes at
+            // start on Android 8 to 12. Desugaring adds them to the app.
+            compileOptions { isCoreLibraryDesugaringEnabled = true }
+        }
+        dependencies { add("coreLibraryDesugaring", libs.lib("desugar-jdk-libs-nio")) }
         addUnitTestDependencies()
     }
 }
