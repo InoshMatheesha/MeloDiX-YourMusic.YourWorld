@@ -218,22 +218,74 @@ fn command(exe: &Path) -> Command {
     for v in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"] {
         c.env_remove(v);
     }
-    c.args(["--no-config", "--force-ipv4", "--no-warnings", "--proxy", ""]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(["--no-config", "--no-warnings", "--proxy", ""]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     crate::util::no_window(&mut c);
     c
 }
+
+pub const GONE: &str = "This song is not available";
+const BOT: &str = "YouTube asked for a sign-in check. Try again in a moment.";
 
 // Turns a yt-dlp error into one readable line.
 fn explain(err: &str) -> String {
     let line = err.lines().rev().find(|l| l.contains("ERROR")).unwrap_or("The stream could not be opened").trim_start_matches("ERROR: ");
     let low = line.to_lowercase();
-    if low.contains("not a bot") {
-        "YouTube asked for a sign-in check. Try again in a moment.".into()
-    } else if low.contains("not available") || low.contains("unavailable") {
-        "This song is not available".into()
+    if low.contains("not a bot") || low.contains("sign in to confirm") || low.contains("429") {
+        BOT.into()
+    } else if low.contains("requested format") || low.contains("player url") || low.contains("drm") {
+        // Only this way of asking got no usable stream; another way may.
+        "No audio stream was found".into()
+    } else if low.contains("not available") || low.contains("unavailable") || low.contains("private video") || low.contains("removed") {
+        GONE.into()
     } else {
         line.chars().take(140).collect()
     }
+}
+
+// YouTube checks for bots per address: a VPN's shared IPv4 address is often
+// stopped while its IPv6 one is not, and the clients yt-dlp tries by default
+// can all be stopped while the Android VR one gets through. So each lookup
+// walks these ways, starting with the one that worked last.
+const WAYS: [(&str, Option<&str>); 4] = [
+    ("--force-ipv4", None),
+    ("--force-ipv6", None),
+    ("--force-ipv4", Some("youtube:player_client=android_vr")),
+    ("--force-ipv6", Some("youtube:player_client=android_vr")),
+];
+static LAST_WAY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn ways() -> impl Iterator<Item = usize> {
+    let first = LAST_WAY.load(std::sync::atomic::Ordering::Relaxed) % WAYS.len();
+    (0..WAYS.len()).map(move |i| (first + i) % WAYS.len())
+}
+
+// Runs one yt-dlp job each way until one works; a song that is gone stops it at once.
+fn each_way<T>(mut job: impl FnMut(Command) -> Result<T>) -> Result<T> {
+    let exe = ensure_ytdlp()?;
+    let mut last: Option<anyhow::Error> = None;
+    for i in ways() {
+        let (family, client) = WAYS[i];
+        let mut c = command(&exe);
+        c.arg(family);
+        if let Some(a) = client {
+            c.args(["--extractor-args", a]);
+        }
+        match job(c) {
+            Ok(v) => {
+                LAST_WAY.store(i, std::sync::atomic::Ordering::Relaxed);
+                return Ok(v);
+            }
+            Err(e) if e.to_string() == GONE => return Err(e),
+            Err(e) => {
+                log::info!("yt-dlp {family} {client:?}: {e}");
+                // A sign-in check explains more than "no stream", so it is the one kept.
+                if last.as_ref().is_none_or(|l| l.to_string() != BOT) {
+                    last = Some(e);
+                }
+            }
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow!("The stream could not be opened")))
 }
 
 fn run(mut c: Command, limit: Duration) -> Result<String> {
@@ -266,17 +318,19 @@ fn run(mut c: Command, limit: Duration) -> Result<String> {
 }
 
 fn stream_url(id: &str) -> Result<String> {
-    let mut c = command(&ensure_ytdlp()?);
-    c.args(["--no-playlist", "-f", FORMAT, "--get-url", "--"]).arg(format!("https://www.youtube.com/watch?v={id}"));
-    let out = run(c, Duration::from_secs(45))?;
-    out.lines().find(|l| l.starts_with("https://")).map(str::to_string).ok_or_else(|| anyhow!("No audio stream was found"))
+    each_way(|mut c| {
+        c.args(["--no-playlist", "-f", FORMAT, "--get-url", "--"]).arg(format!("https://www.youtube.com/watch?v={id}"));
+        let out = run(c, Duration::from_secs(30))?;
+        out.lines().find(|l| l.starts_with("https://")).map(str::to_string).ok_or_else(|| anyhow!("No audio stream was found"))
+    })
 }
 
 // What yt-dlp knows about a link: one video, or a list with its titles.
 pub fn describe(url: &str) -> Result<serde_json::Value> {
-    let mut c = command(&ensure_ytdlp()?);
-    c.args(["--flat-playlist", "--dump-single-json", "--"]).arg(url);
-    Ok(serde_json::from_str(&run(c, Duration::from_secs(120))?)?)
+    each_way(|mut c| {
+        c.args(["--flat-playlist", "--dump-single-json", "--"]).arg(url);
+        Ok(serde_json::from_str(&run(c, Duration::from_secs(120))?)?)
+    })
 }
 
 // ---------- cache ----------
@@ -541,7 +595,16 @@ pub fn download(t: &Track, dir: &Path, format: &str, progress: impl Fn(f32)) -> 
 }
 
 fn save_song(link: &str, cloud: bool, desk: &Path, ext: &str, ff: Option<&Path>, progress: impl Fn(f32)) -> Result<PathBuf> {
-    let mut c = command(&ensure_ytdlp().context("yt-dlp could not be fetched")?);
+    ensure_ytdlp().context("yt-dlp could not be fetched")?;
+    each_way(|c| {
+        // Leftovers from a way that failed must not be taken for the song.
+        let _ = std::fs::remove_dir_all(desk);
+        std::fs::create_dir_all(desk)?;
+        save_once(c, link, cloud, desk, ext, ff, &progress)
+    })
+}
+
+fn save_once(mut c: Command, link: &str, cloud: bool, desk: &Path, ext: &str, ff: Option<&Path>, progress: &impl Fn(f32)) -> Result<PathBuf> {
     let kind = if cloud { "bestaudio/best" } else { FORMAT };
     c.args(["--no-playlist", "--newline", "--progress", "-f", kind, "-o"]).arg(desk.join("song.%(ext)s"));
     if let Some(ff) = ff {
@@ -653,6 +716,23 @@ mod tests {
         assert_eq!(safe_name("..."), "track");
     }
     #[test]
+    fn errors_are_explained() {
+        let e = |s: &str| explain(&format!("[debug] x\nERROR: [youtube] abc: {s}"));
+        assert_eq!(e("Sign in to confirm you’re not a bot. Use --cookies"), BOT);
+        assert_eq!(e("Unable to download webpage: HTTP Error 429: Too Many Requests"), BOT);
+        // Another way may still find a stream, so this is not "gone".
+        assert_eq!(e("Requested format is not available. Use --list-formats"), "No audio stream was found");
+        assert_eq!(e("Video unavailable. This video has been removed by the uploader"), GONE);
+        assert_eq!(e("Private video. Sign in if you've been granted access"), GONE);
+    }
+    #[test]
+    fn ways_start_with_the_last_good_one() {
+        LAST_WAY.store(2, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(ways().collect::<Vec<_>>(), [2, 3, 0, 1]);
+        LAST_WAY.store(0, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(ways().collect::<Vec<_>>(), [0, 1, 2, 3]);
+    }
+    #[test]
     fn reader_waits_for_bytes() {
         let p = std::env::temp_dir().join(format!("melodix-blob-{}", std::process::id()));
         std::fs::write(&p, [7u8; 100]).unwrap();
@@ -692,6 +772,23 @@ mod live {
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
         println!("done after {:.1}s err {:?}", t0.elapsed().as_secs_f32(), b.failed());
+    }
+
+    // Fresh lookups, past the cache: each must give a stream that answers.
+    // cargo test live_lookups -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn live_lookups() {
+        use std::sync::atomic::Ordering::Relaxed;
+        super::LAST_WAY.store(0, Relaxed);
+        for id in ["kJQP7kiw5Fk", "dQw4w9WgXcQ", "JGwWNGJdvx8", "fJ9rUzIMcZQ", "60ItHLz5WEA", "OPf0YbXqDm0"] {
+            let t0 = std::time::Instant::now();
+            let url = super::stream_url(id).unwrap_or_else(|e| panic!("{id}: {e}"));
+            let r = crate::net::slow_client().get(&url).header("Range", "bytes=0-65535").send().unwrap();
+            println!("{id}: way {} in {:.1}s, HTTP {}", super::LAST_WAY.load(Relaxed), t0.elapsed().as_secs_f32(), r.status());
+            assert!(r.status().is_success(), "{id}: {}", r.status());
+            assert_eq!(r.bytes().unwrap().len(), 65536);
+        }
     }
 
     // cargo test live_tools -- --ignored --nocapture

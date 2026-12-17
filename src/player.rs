@@ -128,6 +128,8 @@ pub struct Core {
     saved_at: Instant,
     past: Vec<usize>,
     fails: u32,
+    // The song now playing was already started over once after it failed.
+    rescued: bool,
     radio_busy: bool,
     // The queue ran out and more songs are on the way.
     waiting: bool,
@@ -217,6 +219,7 @@ impl Core {
             saved_at: now,
             past: vec![],
             fails: 0,
+            rescued: false,
             radio_busy: false,
             waiting: false,
             found: Found::default(),
@@ -339,6 +342,7 @@ impl Core {
         self.lib.position = from;
         self.heard = 0.0;
         self.counted = false;
+        self.rescued = false;
         self.skips.clear();
         self.fetch(self.token, t.clone());
         self.ask_lyrics();
@@ -1318,6 +1322,7 @@ impl Core {
                 self.token = k;
                 self.heard = 0.0;
                 self.counted = false;
+                self.rescued = false;
                 self.skips.clear();
                 self.ask_lyrics();
                 if let Some(t) = self.current().cloned() {
@@ -1345,6 +1350,14 @@ impl Core {
     }
 
     fn failed(&mut self, m: String) {
+        // A dropped stream or a passing hiccup is not worth a skip: the song is
+        // asked for again once, from where it stopped. A song that is gone is not.
+        if !self.rescued && self.playing && m != stream::GONE && self.current().is_some() {
+            log::warn!("playback failed, starting over: {m}");
+            self.start(self.lib.position, true);
+            self.rescued = true;
+            return;
+        }
         self.loading = false;
         self.fails += 1;
         self.say(Tone::Bad, m);
