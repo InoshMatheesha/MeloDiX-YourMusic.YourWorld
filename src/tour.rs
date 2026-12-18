@@ -42,6 +42,29 @@ type Step = (&'static str, f64, fn(&mut Core, &mut View));
 const NOTES: &str = include_str!("tour_notes.md");
 
 const STEPS: &[Step] = &[
+    ("radio", 4.0, |_, v| v.page = Page::Radio),
+    ("radio_on", 14.0, |c, v| {
+        scroll(v, "radio", 0.0);
+        c.set_volume(0.0);
+        if let Some(s) = c.made_stations().into_iter().next().or_else(|| c.mood_stations().into_iter().next()) {
+            c.tune(s);
+        }
+    }),
+    ("radio_mood", 14.0, |c, v| {
+        scroll(v, "radio", 0.0);
+        if let Some(s) = c.mood_stations().into_iter().nth(1) {
+            c.tune(s);
+        }
+    }),
+    ("radio_discover", 10.0, |c, _| c.station_mode(2)),
+    ("radio_less", 10.0, |c, _| c.station_less()),
+    ("radio_dark", 2.0, |c, _| c.lib.settings.preset = "dark".into()),
+    ("radio_menu", 1.5, |c, v| {
+        if let Some(t) = c.current().cloned() {
+            v.open_track_menu(pos2(700.0, 300.0), &t, From::Other);
+        }
+    }),
+    ("radio_done", 0.5, |_, v| v.track_menu = None),
     ("upd_new", 2.5, |_, v| {
         v.page = Page::Home;
         crate::updates::pretend(crate::updates::Stage::Available, "3.0.9", NOTES);

@@ -61,6 +61,7 @@ pub enum Msg {
     Translated(u64, Result<Vec<String>, String>),
     Skips(u64, Vec<(f64, f64)>),
     Radio(Track, Vec<Track>),
+    Tuned(u64, Vec<Track>),
     Songs(u64, Result<Vec<Track>, String>),
     MoreSongs(u64, Vec<Track>),
     Albums(u64, Vec<Album>),
@@ -131,6 +132,9 @@ pub struct Core {
     // The song now playing was already started over once after it failed.
     rescued: bool,
     radio_busy: bool,
+    // Counts stations tuned to, so a late first batch is dropped.
+    station_gen: u64,
+    pub tuning: bool,
     // The queue ran out and more songs are on the way.
     waiting: bool,
     pub found: Found,
@@ -221,6 +225,8 @@ impl Core {
             fails: 0,
             rescued: false,
             radio_busy: false,
+            station_gen: 0,
+            tuning: false,
             waiting: false,
             found: Found::default(),
             late: None,
@@ -297,6 +303,12 @@ impl Core {
     // ---------- playback ----------
 
     pub fn play_list(&mut self, list: Vec<Track>, at: usize) {
+        self.off_air();
+        self.begin(list, at);
+    }
+
+    // The station stays on: used by stations themselves.
+    fn begin(&mut self, list: Vec<Track>, at: usize) {
         let want = list.get(at).cloned();
         let list: Vec<Track> = list.into_iter().filter(|t| want.as_ref().is_some_and(|w| w.same(t)) || !self.hidden(t)).collect();
         let at = want.and_then(|w| list.iter().position(|t| t.same(&w))).unwrap_or(0);
@@ -315,6 +327,7 @@ impl Core {
 
     // One song, followed by songs like it.
     pub fn play_radio(&mut self, t: Track) {
+        self.off_air();
         self.lib.queue = vec![t];
         self.lib.queue_pos = 0;
         self.past.clear();
@@ -437,7 +450,7 @@ impl Core {
     }
 
     fn wait_for_more(&mut self) {
-        if self.lib.settings.autoplay {
+        if self.lib.settings.autoplay || self.lib.station.is_some() {
             self.flush_heard();
             self.eng.stop();
             self.lib.position = 0.0;
@@ -477,6 +490,13 @@ impl Core {
         }
         let Some(seed) = self.lib.queue.last().or(self.current()).cloned() else { return };
         self.radio_busy = true;
+        if let Some(st) = self.lib.station.clone() {
+            let tune = self.tune_input(&st);
+            self.work(move |tx| {
+                let _ = tx.send(Msg::Radio(seed, station_batch(&tune, 20)));
+            });
+            return;
+        }
         let q = self.lib.queue.clone();
         self.work(move |tx| {
             let r = net::radio(&seed, &q, 25).unwrap_or_else(|e| {
@@ -598,6 +618,195 @@ impl Core {
         self.lib.settings.cache_mb = mb;
         self.trim_at = Some(Instant::now() + Duration::from_secs(2));
         self.touch();
+    }
+
+    // ---------- radio stations ----------
+
+    // Starts a station: a song station plays its song at once, the others
+    // after their first batch arrives.
+    pub fn tune(&mut self, mut st: Station) {
+        if let Some(old) = self.lib.stations.iter().find(|o| o.id == st.id) {
+            st.mode = old.mode;
+            st.muted = old.muted.clone();
+            if st.seeds.is_empty() {
+                st.seeds = old.seeds.clone();
+            }
+        }
+        self.station_gen += 1;
+        self.radio_busy = false;
+        self.remember(&st);
+        self.lib.station = Some(st.clone());
+        self.touch();
+        if st.id.starts_with("song:")
+            && let Some(t) = st.seeds.first().cloned()
+        {
+            self.begin(vec![t], 0);
+            self.refill();
+            return;
+        }
+        self.tuning = true;
+        let g = self.station_gen;
+        let mut tune = self.tune_input(&st);
+        self.work(move |tx| {
+            if tune.seeds.is_empty() && !st.query.is_empty() {
+                match net::search_songs(&st.query, 8) {
+                    Ok(mut l) => {
+                        l.truncate(5);
+                        tune.seeds = l;
+                    }
+                    Err(e) => log::warn!("station {}: {e:#}", st.id),
+                }
+            }
+            let _ = tx.send(Msg::Tuned(g, station_batch(&tune, 24)));
+        });
+    }
+
+    fn remember(&mut self, st: &Station) {
+        self.lib.stations.retain(|o| o.id != st.id);
+        self.lib.stations.insert(0, st.clone());
+        self.lib.stations.truncate(10);
+    }
+
+    fn off_air(&mut self) {
+        if self.lib.station.take().is_some() {
+            self.station_gen += 1;
+            self.tuning = false;
+            self.touch();
+        }
+    }
+
+    // Leaves the station; the songs already lined up stay.
+    pub fn station_off(&mut self) {
+        self.off_air();
+    }
+
+    // What a worker needs to pick the next songs of a station.
+    fn tune_input(&self, st: &Station) -> Tune {
+        let from = self.lib.queue_pos.min(self.lib.queue.len().saturating_sub(1));
+        let recent: Vec<Track> = self.lib.queue.iter().skip(from.saturating_sub(4)).filter(|t| !t.is_local()).cloned().collect();
+        let names: HashSet<String> = st.seeds.iter().chain(&recent).map(|t| t.artist.trim().to_lowercase()).collect();
+        let liked = st.id == "liked";
+        let mut own: Vec<Track> = self.lib.liked.iter().chain(&self.lib.history).filter(|t| !t.is_local() && !self.hidden(t) && (liked || names.contains(&t.artist.trim().to_lowercase()))).cloned().collect();
+        own.dedup_by(|a, b| a.same(b));
+        own.shuffle(&mut rand::rng());
+        own.truncate(12);
+        Tune {
+            seeds: st.seeds.clone(),
+            recent,
+            mode: st.mode,
+            muted: st.muted.clone(),
+            own,
+            heard: self.lib.history.iter().map(Track::key).chain(self.lib.stats.keys().cloned()).collect(),
+            queued: self.lib.queue.clone(),
+        }
+    }
+
+    fn edit_station(&mut self, f: impl FnOnce(&mut Station)) {
+        let Some(st) = self.lib.station.as_mut() else { return };
+        f(st);
+        let st = st.clone();
+        if let Some(o) = self.lib.stations.iter_mut().find(|o| o.id == st.id) {
+            *o = st;
+        }
+        self.touch();
+    }
+
+    // Drops the songs lined up after the playing one and gets new ones.
+    fn retune(&mut self) {
+        let keep = (self.lib.queue_pos + 1).min(self.lib.queue.len());
+        self.lib.queue.truncate(keep);
+        self.replan();
+        self.radio_busy = false;
+        self.refill();
+    }
+
+    pub fn station_mode(&mut self, m: u8) {
+        if self.lib.station.as_ref().is_none_or(|s| s.mode == m) {
+            return;
+        }
+        self.edit_station(|s| s.mode = m);
+        self.retune();
+    }
+
+    // The playing song becomes one of the station's seeds.
+    pub fn station_more(&mut self) {
+        let Some(t) = self.current().cloned().filter(|t| !t.is_local()) else { return };
+        if self.lib.station.as_ref().is_some_and(|s| s.seeds.iter().any(|x| x.same(&t))) {
+            self.say(Tone::Info, "This song already steers the station");
+            return;
+        }
+        let a = t.artist.trim().to_lowercase();
+        self.edit_station(|s| {
+            s.muted.retain(|m| *m != a);
+            s.seeds.insert(0, t.clone());
+            s.seeds.truncate(6);
+        });
+        self.say(Tone::Good, format!("Tuning toward {}", t.title));
+        self.retune();
+    }
+
+    // Takes the playing song's artist off the station and moves on.
+    pub fn station_less(&mut self) {
+        let Some(t) = self.current().cloned() else { return };
+        let a = t.artist.trim().to_lowercase();
+        self.edit_station(|s| {
+            if !s.muted.contains(&a) {
+                s.muted.push(a.clone());
+            }
+            s.seeds.retain(|x| x.artist.trim().to_lowercase() != a);
+        });
+        let from = self.lib.queue_pos + 1;
+        if from < self.lib.queue.len() {
+            let rest: Vec<Track> = self.lib.queue.split_off(from).into_iter().filter(|x| x.artist.trim().to_lowercase() != a).collect();
+            self.lib.queue.extend(rest);
+            self.replan();
+        }
+        self.say(Tone::Info, format!("Less of {} on this station", t.artist));
+        self.skip();
+    }
+
+    // The stations made from what the listener plays.
+    pub fn made_stations(&self) -> Vec<Station> {
+        let mut out = vec![];
+        // Drawn every frame, so nothing here may be left to chance: the
+        // songs are shuffled when the station plays.
+        let seeds: Vec<Track> = self.seeds_with(8, false).into_iter().map(|s| s.0).collect();
+        if !seeds.is_empty() {
+            out.push(Station { id: "you".into(), name: "Your Radio".into(), about: "Everything you love, nonstop".into(), seeds: seeds.iter().take(5).cloned().collect(), mode: 0, ..Default::default() });
+            out.push(Station { id: "discover".into(), name: "Discovery".into(), about: "Songs you have never played".into(), seeds: seeds.iter().skip(3).take(5).cloned().collect(), mode: 2, ..Default::default() });
+        }
+        let liked: Vec<Track> = self.lib.liked.iter().filter(|t| !t.is_local() && !self.hidden(t)).take(5).cloned().collect();
+        if liked.len() >= 2 {
+            out.push(Station { id: "liked".into(), name: "Liked Radio".into(), about: "Built from your favorites".into(), seeds: liked, mode: 0, ..Default::default() });
+        }
+        out
+    }
+
+    // One station for each artist played most.
+    pub fn artist_stations(&self, n: usize) -> Vec<Station> {
+        self.top_artists("all", n)
+            .into_iter()
+            .filter_map(|(name, ..)| {
+                let low = name.trim().to_lowercase();
+                let mut seeds: Vec<Track> = self.lib.history.iter().chain(&self.lib.liked).filter(|t| !t.is_local() && t.artist.trim().to_lowercase() == low).cloned().collect();
+                seeds.dedup_by(|a, b| a.same(b));
+                seeds.truncate(4);
+                (!seeds.is_empty()).then(|| Station::artist(&name, seeds))
+            })
+            .collect()
+    }
+
+    pub fn mood_stations(&self) -> Vec<Station> {
+        let lk: Vec<Track> = self.lib.trending.tracks.iter().filter(|t| !self.hidden(t)).take(5).cloned().collect();
+        let m = |id: &str, name: &str, about: &str, query: &str| Station { id: format!("mood:{id}"), name: name.into(), about: about.into(), query: query.into(), mode: 1, ..Default::default() };
+        vec![
+            Station { seeds: lk, ..m("sinhala", "Sinhala Hits", "What Sri Lanka plays now", "sinhala new songs") },
+            m("chill", "Chill", "Slow down, breathe out", "lofi chill beats"),
+            m("focus", "Focus", "Calm music for deep work", "instrumental focus music"),
+            m("workout", "Workout", "High energy to keep moving", "workout gym motivation songs"),
+            m("throwback", "Throwbacks", "Hits from the 2000s", "2000s pop hits"),
+            m("love", "Love Songs", "For someone special", "romantic love songs"),
+        ]
     }
 
     // Keeps the playing song and drops the rest.
@@ -815,6 +1024,11 @@ impl Core {
 
     // Songs the listener likes most, with some chance in it.
     fn seeds(&self, n: usize) -> Vec<(Track, f64)> {
+        self.seeds_with(n, true)
+    }
+
+    // `luck` off gives the same answer every time, for things drawn each frame.
+    fn seeds_with(&self, n: usize, luck: bool) -> Vec<(Track, f64)> {
         let mut rng = rand::rng();
         let mut seen = HashSet::new();
         let mut all: Vec<(Track, f64)> = vec![];
@@ -826,7 +1040,8 @@ impl Core {
             let plays = st.map(|s| s.count as f64).unwrap_or(0.0);
             let recent = 1.0 / (1.0 + i as f64 / 25.0);
             let liked = if self.lib.is_liked(t) { 1.5 } else { 0.0 };
-            all.push((t.clone(), ((1.0 + plays).ln() + recent + liked) * rng.random_range(0.7..1.3)));
+            let k = if luck { rng.random_range(0.7..1.3) } else { 1.0 };
+            all.push((t.clone(), ((1.0 + plays).ln() + recent + liked) * k));
         }
         all.sort_by(|a, b| b.1.total_cmp(&a.1));
         all.truncate(n);
@@ -909,7 +1124,8 @@ impl Core {
             e.2 += secs;
         }
         let mut v: Vec<_> = m.into_values().filter(|a| !a.0.is_empty() && a.1 > 0).collect();
-        v.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)));
+        // The name settles ties, so the order holds from one frame to the next.
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)).then_with(|| a.0.to_lowercase().cmp(&b.0.to_lowercase())));
         v.truncate(n);
         v
     }
@@ -925,7 +1141,7 @@ impl Core {
                 None => vec![],
             }
         };
-        v.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)));
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)).then_with(|| a.0.cmp(&b.0)));
         v
     }
 
@@ -1278,7 +1494,7 @@ impl Core {
     fn plan_next(&mut self) {
         let n = self.lib.queue.len();
         let left = n.saturating_sub(self.lib.queue_pos + 1);
-        if self.lib.settings.autoplay && self.lib.settings.repeat == 0 && left < 3 && self.position() > 5.0 {
+        if (self.lib.settings.autoplay || self.lib.station.is_some()) && self.lib.settings.repeat == 0 && left < 3 && self.position() > 5.0 {
             self.refill();
         }
         let (p, d) = (self.position(), self.duration());
@@ -1452,6 +1668,20 @@ impl Core {
             },
             Msg::Skips(k, s) if k == self.token => self.skips = s,
             Msg::Raw(k, s) if k == self.token => self.lyric_edit = Some(s),
+            Msg::Tuned(g, list) => {
+                if g != self.station_gen {
+                    return;
+                }
+                self.tuning = false;
+                let list: Vec<Track> = list.into_iter().filter(|t| !self.hidden(t)).collect();
+                if list.is_empty() {
+                    self.loading = false;
+                    self.off_air();
+                    self.say(Tone::Bad, "This station has nothing to play right now. Check your connection and try again");
+                } else {
+                    self.begin(list, 0);
+                }
+            }
             Msg::Radio(seed, list) => {
                 self.radio_busy = false;
                 // Another list was started meanwhile, so these no longer fit.
@@ -1656,6 +1886,62 @@ fn same_album(a: &Album, b: &Album) -> bool {
 
 fn net_id(t: &Track) -> String {
     if t.is_local() || cloud::is(t) { String::new() } else { net::video_id(t).unwrap_or_default() }
+}
+
+// What a station's next songs are picked from.
+#[derive(Default)]
+struct Tune {
+    seeds: Vec<Track>,
+    recent: Vec<Track>,
+    mode: u8,
+    muted: Vec<String>,
+    own: Vec<Track>,
+    heard: HashSet<String>,
+    queued: Vec<Track>,
+}
+
+// The next songs of a station. Familiar stays near the seeds and mixes in
+// the listener's own songs; Discover follows the last songs played and only
+// brings songs never played before.
+fn station_batch(t: &Tune, n: usize) -> Vec<Track> {
+    let mut rng = rand::rng();
+    let mut seeds = t.seeds.clone();
+    seeds.shuffle(&mut rng);
+    let back = |k: usize| t.recent.iter().rev().take(k).cloned().collect::<Vec<_>>();
+    let pick: Vec<Track> = match t.mode {
+        0 => seeds.into_iter().take(4).collect(),
+        1 => seeds.into_iter().take(3).chain(back(2)).collect(),
+        _ => back(3).into_iter().chain(seeds.into_iter().take(1)).collect(),
+    };
+    let mut pick: Vec<Track> = pick.into_iter().fold(vec![], |mut v: Vec<Track>, x| {
+        if !v.iter().any(|y| y.same(&x)) {
+            v.push(x);
+        }
+        v
+    });
+    if pick.is_empty() {
+        pick = t.recent.clone();
+    }
+    let muted = |x: &Track| t.muted.contains(&x.artist.trim().to_lowercase());
+    let fresh = |x: &Track| !t.queued.iter().any(|q| q.same(x)) && !muted(x);
+    let mut list: Vec<Track> = blend(&pick, n * 2).into_iter().filter(|x| fresh(x) && (t.mode < 2 || !t.heard.contains(&x.key()))).collect();
+    if t.mode == 0 {
+        // Every third song is one the listener already loves.
+        let mine: Vec<Track> = t.own.iter().filter(|x| fresh(x) && !list.iter().any(|y| y.same(x))).cloned().collect();
+        let mut own = mine.into_iter();
+        let mut out = vec![];
+        for (i, x) in list.into_iter().enumerate() {
+            if i % 3 == 2
+                && let Some(o) = own.next()
+            {
+                out.push(o);
+            }
+            out.push(x);
+        }
+        list = out;
+    }
+    list.truncate(n);
+    list
 }
 
 // Radios of several songs, dealt out like cards so no artist runs in a block.

@@ -365,7 +365,7 @@ impl View {
             }
         }
 
-        let mut items = vec![(Page::Queue, "queue", "Queue"), (Page::Downloads, "download", "Downloads"), (Page::Liked, "heart", "Liked")];
+        let mut items = vec![(Page::Radio, "radio", "Radio"), (Page::Queue, "queue", "Queue"), (Page::Downloads, "download", "Downloads"), (Page::Liked, "heart", "Liked")];
         if s.show_local {
             items.push((Page::Local, "folder", "Library"));
         }

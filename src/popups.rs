@@ -539,6 +539,9 @@ impl View {
             let liked = core.lib.is_liked(&t);
             items.push((if liked { "heart-fill" } else { "heart" }, if liked { "Unfavorite" } else { "Favorite" }.into(), 0));
             items.push(("plus", "Add to playlist".into(), 1));
+            if !t.is_local() {
+                items.push(("radio", "Start radio".into(), 13));
+            }
             items.push(("play-next", "Play next".into(), 2));
             items.push(("add-queue", "Add to queue".into(), 3));
             if !t.is_local() {
@@ -629,6 +632,7 @@ impl View {
             10 => self.sheet = Some(crate::sheets::Sheet::Banner(Box::new(t))),
             11 => self.core(|c| c.edit_lyrics()),
             12 => self.core(|c| c.toggle_translation()),
+            13 => self.acts.push(Act::Tune(crate::model::Station::song(&t))),
             21 => self.ask(Dialog::NewPlaylist(String::new(), Some(t))),
             _ => match m.from {
                 From::Queue(i) => self.core(move |c| c.remove_at(i)),

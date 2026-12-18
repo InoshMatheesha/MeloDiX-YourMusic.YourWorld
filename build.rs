@@ -1,7 +1,7 @@
 // Puts the icon and version details into the exe and collects the words to translate.
 use std::collections::BTreeSet;
 
-const SCREENS: [&str; 10] = ["app", "kit", "pages", "packs", "player", "popups", "settings", "sheets", "shell", "updates"];
+const SCREENS: [&str; 11] = ["app", "kit", "pages", "packs", "player", "popups", "radio", "settings", "sheets", "shell", "updates"];
 
 // Every plain string in a source file, up to its tests.
 fn strings(src: &str) -> Vec<String> {

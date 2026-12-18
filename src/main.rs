@@ -25,6 +25,7 @@ mod packs;
 mod pages;
 mod player;
 mod popups;
+mod radio;
 mod settings;
 mod sheets;
 mod shell;

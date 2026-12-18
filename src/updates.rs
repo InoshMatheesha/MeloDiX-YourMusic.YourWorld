@@ -513,9 +513,11 @@ impl View {
         }
     }
 
-    // The capsule at the top while an update is on its way, and the card it
-    // opens into: a short summary of the release, never the whole notes.
-    pub fn island(&mut self, ctx: &Context, s: &Settings, w: f32, h: f32) {
+    // Top left, in the empty strip beside the search bar, while an update is
+    // on its way: a chip, a pill that slides out, and a Details card that
+    // drops down with a short summary of the release, never the whole notes.
+    // Folded or open it covers nothing; only the card the listener asks for does.
+    pub fn island(&mut self, ctx: &Context, s: &Settings, side: Rect, w: f32) {
         let u = state();
         let news = matches!(u.stage, Stage::Available | Stage::Loading(_) | Stage::Ready(_));
         let Some(info) = u.info.clone().filter(|_| news && (s.update_home || self.isle.notes)) else {
@@ -563,8 +565,18 @@ impl View {
         let pill_w = |s: &str| line(&p0, s, &st(14.25, 600, Color32::WHITE)).size().x + 30.0;
         let (det_w, act_w) = (pill_w("Details"), if act.is_empty() { 0.0 } else { pill_w(act) });
 
+        // The free strip between the title bar and the panels, beside the search bar.
+        let wide = 541f32.min(w - 260.0);
+        let (x0, x1) = match s.search_pos.as_str() {
+            "left" => (side.right() + 12.0 + wide + 16.0, w - 16.0),
+            "right" => (12.0, w - 12.0 - wide - 16.0),
+            _ => (12.0, w / 2.0 - wide / 2.0 - 16.0),
+        };
+        let room = (x1 - x0).max(40.0);
+        const MID: f32 = 67.0;
+
         // ---- the card's contents decide its size ----
-        let cw = 452f32.min(w - 32.0);
+        let cw = 430f32.min(w - x0 - 16.0);
         let shown_rows = list.len().min(5);
         let chip_w = |k: Kind| line(&p0, k.tag(), &st(10.7, 700, Color32::WHITE)).size().x + 16.0;
         let text_w = cw - 32.0 - 30.0 - 12.0 - 64.0;
@@ -573,12 +585,15 @@ impl View {
         let more = list.len().saturating_sub(shown_rows);
         let card_h = 18.0 + 52.0 + 20.0 + 16.0 + 12.0 + rows_h + if more > 0 { 24.0 } else { 0.0 } + 8.0 + 62.0;
 
+        // The Details button comes along when there is room for it.
+        let pill_base = 8.0 + 36.0 + 12.0 + g_title.size().x.max(g_sub.size().x) + 16.0 + if act_w > 0.0 { act_w + 8.0 } else { 6.0 };
+        let with_det = pill_base + det_w + 6.0 <= room;
         let goal = if full {
-            vec2(cw, card_h.min(h - 24.0))
+            vec2(cw, card_h.min(side.bottom() - (MID - 26.0)))
         } else if open {
-            vec2(7.0 + 34.0 + 10.0 + g_title.size().x.max(g_sub.size().x) + 16.0 + det_w + if act_w > 0.0 { 6.0 + act_w } else { 0.0 } + 7.0, 48.0)
+            vec2((pill_base + if with_det { det_w + 6.0 } else { 0.0 }).min(room), 52.0)
         } else {
-            vec2(4.0 + 26.0 + 9.0 + g_short.size().x + 14.0, 34.0)
+            vec2((6.0 + 28.0 + 10.0 + g_short.size().x + 16.0).min(room), 40.0)
         };
         let k = 1.0 - (-self.dt * 11.0).exp();
         if self.isle.size.x == 0.0 || s.reduce_motion {
@@ -592,15 +607,16 @@ impl View {
                 self.isle.size = goal;
             }
         }
-        // A drop from the top edge with a small overshoot.
+        // It slides in from the left edge.
         let a = ((now - self.isle.shown) / 0.55).clamp(0.0, 1.0) as f32;
         if a < 1.0 {
             ctx.request_repaint();
         }
-        let drop = if s.reduce_motion { 0.0 } else { (1.0 - ease(a)) * -46.0 + (a * std::f32::consts::PI).sin() * 5.0 * a };
+        let slide = if s.reduce_motion { 0.0 } else { (1.0 - ease(a)) * -34.0 };
         let size = self.isle.size;
-        let r = rr(w / 2.0 - size.x / 2.0, 6.0 + drop, size.x, size.y);
-        let round = if full { 28.0 } else { (r.height() / 2.0).min(24.0) };
+        let top = if full { MID - 26.0 } else { MID - size.y / 2.0 };
+        let r = rr(x0 + slide, top, size.x, size.y);
+        let round = if full { 26.0 } else { (size.y / 2.0).min(26.0) };
         // Contents wait for the shape to get near its goal, so nothing spills.
         let settled = (1.0 - (goal - size).length() / 60.0).clamp(0.0, 1.0);
         let mut go = false;
@@ -617,6 +633,12 @@ impl View {
             stroke(&p, r, round, 1.0, white(0.11 * a));
             stroke(&p, r.shrink(1.0), round - 1.0, 0.6, fade(c, 0.18 * a));
             let p = ui.painter().with_clip_rect(r);
+            // A lit edge on the side that faces the sidebar.
+            if full {
+                let strip = rr(r.left() + 7.0, r.top() + round * 0.7, 3.0, r.height() - round * 1.4);
+                shadow(&p, strip, 1.5, 0.0, 10.0, 0.0, fade(c, 0.6 * a * settled));
+                vgrad(&p, strip, 1.5, &[(0.0, fade(NEON[2], a * settled)), (1.0, fade(c, a * settled))]);
+            }
             let main = hit(ui, r, "isle-main");
 
             // A capsule button in the island's own dark style.
@@ -742,35 +764,47 @@ impl View {
                     later = true;
                 }
             } else {
-                let side = if open { 34.0 } else { 26.0 };
-                let o = pos2(r.left() + (if open { 7.0 } else { 4.0 }) + side / 2.0, r.center().y);
-                tile(o, side);
-                let tx = o.x + side / 2.0 + if open { 10.0 } else { 9.0 };
                 if open {
+                    // Icon, words, and one button; a click on the pill opens the details.
                     let f = settled;
-                    p.galley(pos2(tx, r.center().y - 18.0), g_title, white(f));
-                    p.galley(pos2(tx, r.center().y + 1.5), g_sub, white(0.6 * f));
-                    let mut x = r.right() - 7.0;
+                    let o = pos2(r.left() + 8.0 + 18.0, r.center().y);
+                    tile(o, 36.0);
+                    let tx = o.x + 18.0 + 12.0;
+                    let mut bx = r.right() - 8.0;
                     if !act.is_empty() {
-                        x -= act_w;
+                        bx -= act_w;
                         let fg = if c == GREEN { Color32::from_rgb(4, 0x21, 0x0d) } else { t.on_primary };
-                        if pill(ui, rr(x, r.center().y - 15.0, act_w, 30.0), "isle-act", act, fade(fg, f), fade(c, f), fade(mix(c, Color32::WHITE, 0.16), f)) {
+                        if pill(ui, rr(bx, r.center().y - 17.0, act_w, 34.0), "isle-act", act, fade(fg, f), fade(c, f), fade(mix(c, Color32::WHITE, 0.16), f)) {
                             go = true;
                         }
-                        x -= 6.0;
                     }
-                    x -= det_w;
-                    if pill(ui, rr(x, r.center().y - 15.0, det_w, 30.0), "isle-det", "Details", white(0.92 * f), white(0.09 * f), white(0.16 * f)) {
-                        self.isle.notes = true;
+                    if with_det {
+                        bx -= det_w + 6.0;
+                        if pill(ui, rr(bx, r.center().y - 17.0, det_w, 34.0), "isle-det", "Details", white(0.92 * f), white(0.09 * f), white(0.16 * f)) {
+                            self.isle.notes = true;
+                        }
+                    }
+                    let words = p.with_clip_rect(Rect::from_min_max(pos2(tx, r.top()), pos2(bx - 10.0, r.bottom())).intersect(r));
+                    words.galley(pos2(tx, r.center().y - 18.0), g_title, white(f));
+                    words.galley(pos2(tx, r.center().y + 1.5), g_sub, white(0.6 * f));
+                    // Download progress runs along the bottom edge.
+                    if let Some(n) = part {
+                        let lane = rr(r.left() + round, r.bottom() - 3.0, r.width() - 2.0 * round, 2.0);
+                        fill(&p, lane, 1.0, white(0.1));
+                        fill(&p, rr(lane.left(), lane.top(), lane.width() * n, 2.0), 1.0, c);
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
                     }
                 } else {
-                    p.galley(pos2(tx, r.center().y - g_short.size().y / 2.0), g_short, white(a));
-                }
-                // Download progress runs along the bottom edge.
-                if let Some(n) = part {
-                    let lane = rr(r.left() + round, r.bottom() - 3.0, r.width() - 2.0 * round, 2.0);
-                    fill(&p, lane, 1.0, white(0.1));
-                    fill(&p, rr(lane.left(), lane.top(), lane.width() * n, 2.0), 1.0, c);
+                    let o = pos2(r.left() + 6.0 + 14.0, r.center().y);
+                    tile(o, 28.0);
+                    let words = p.with_clip_rect(Rect::from_min_max(pos2(o.x + 14.0, r.top()), pos2(r.right() - 10.0, r.bottom())).intersect(r));
+                    words.galley(pos2(o.x + 14.0 + 10.0, r.center().y - g_short.size().y / 2.0), g_short, white(a));
+                    // Download progress runs along the bottom edge.
+                    if let Some(n) = part {
+                        let lane = rr(r.left() + round, r.bottom() - 3.0, r.width() - 2.0 * round, 2.0);
+                        fill(&p, lane, 1.0, white(0.1));
+                        fill(&p, rr(lane.left(), lane.top(), lane.width() * n, 2.0), 1.0, c);
+                    }
                 }
             }
             if main.clicked() && !full {

@@ -209,8 +209,8 @@ mod tests {
     use super::*;
     #[test]
     fn matches_the_current_app() {
-        // Values measured in the running app with the same settings.
-        let t = Theme::new(&Settings::default(), None, false);
+        // Values measured in the running app with the dark theme.
+        let t = Theme::new(&Settings { preset: "dark".into(), ..Settings::default() }, None, false);
         let near = |a: Color32, b: (u8, u8, u8)| [(a.r(), b.0), (a.g(), b.1), (a.b(), b.2)].iter().all(|(x, y)| x.abs_diff(*y) <= 2);
         assert!(near(t.primary, (178, 183, 205)), "{:?}", t.primary);
         assert!(near(t.on_primary, (42, 45, 60)), "{:?}", t.on_primary);

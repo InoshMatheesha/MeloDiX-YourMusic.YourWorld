@@ -24,6 +24,7 @@ pub enum Page {
     Albums,
     Wrapped,
     Settings,
+    Radio,
     Playlist(String),
     Album,
     Artist,
@@ -64,6 +65,8 @@ pub enum File {
 pub enum Act {
     Play(Vec<Track>, usize),
     Radio(Track),
+    // Tune to a radio station.
+    Tune(crate::model::Station),
     Core(Box<dyn FnOnce(&mut Core)>),
     Open(Page),
     OpenAlbum(Album),

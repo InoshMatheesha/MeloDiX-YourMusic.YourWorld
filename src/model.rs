@@ -133,6 +133,46 @@ pub struct Mix {
     pub tracks: Vec<Track>,
 }
 
+// A radio station: endless songs like its seeds, steered by the listener.
+#[derive(Clone, Serialize, Deserialize, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct Station {
+    // "you", "discover", "liked", "artist:<name>", "song:<key>" or "mood:<name>".
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    pub seeds: Vec<Track>,
+    // Mood stations find their seeds with this search.
+    pub query: String,
+    // 0 familiar (your own songs mixed in), 1 balanced, 2 discover (only songs you have not played).
+    pub mode: u8,
+    // Artists the listener took off this station.
+    pub muted: Vec<String>,
+}
+
+// Fixed places on the dial for the built-in stations.
+pub const DIAL: [(&str, f32); 9] = [("you", 88.1), ("mood:chill", 89.9), ("liked", 92.5), ("mood:sinhala", 94.3), ("mood:focus", 97.1), ("mood:throwback", 99.3), ("discover", 101.7), ("mood:workout", 104.5), ("mood:love", 106.7)];
+
+impl Station {
+    // Its frequency, 87.5 to 107.9 MHz in steps of 0.2.
+    pub fn freq(&self) -> f32 {
+        if let Some(d) = DIAL.iter().find(|d| d.0 == self.id) {
+            return d.1;
+        }
+        let h = self.id.bytes().fold(2166136261u32, |h, b| (h ^ b as u32).wrapping_mul(16777619));
+        87.5 + (h % 103) as f32 * 0.2
+    }
+    pub fn song(t: &Track) -> Station {
+        Station { id: format!("song:{}", t.key()), name: t.title.clone(), about: format!("Song radio \u{b7} {}", t.artist), seeds: vec![t.clone()], mode: 1, ..Default::default() }
+    }
+    pub fn artist(name: &str, seeds: Vec<Track>) -> Station {
+        Station { id: format!("artist:{}", name.trim().to_lowercase()), name: name.trim().to_string(), about: "Artist radio".into(), seeds, mode: 1, ..Default::default() }
+    }
+    pub fn mode_name(m: u8) -> &'static str {
+        ["Familiar", "Balanced", "Discover"][m.min(2) as usize]
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
 #[serde(default)]
 pub struct Playlist {
@@ -366,7 +406,8 @@ impl Default for Settings {
             sidebar_collapsed: true,
             right_panel: true,
             right_width: 387.0,
-            preset: "dark".into(),
+            // The look the author uses: colours from the album cover.
+            preset: "album".into(),
             accent: "#3953c6".into(),
             palette: "neutral".into(),
             intensity: 100.0,
@@ -384,8 +425,8 @@ impl Default for Settings {
             bg_opacity: 100.0,
             bg_blur: 0.0,
             cover_bg_on: true,
-            banner_blur: 5.0,
-            banner_opacity: 70.0,
+            banner_blur: 3.0,
+            banner_opacity: 75.0,
             banner_fade: 100.0,
             cover_bg: 45.0,
             song_only: true,
@@ -396,18 +437,18 @@ impl Default for Settings {
             persist_sound: true,
             progress_style: "neon".into(),
             progress_knob: false,
-            viz_style: "bars".into(),
+            viz_style: "orbit".into(),
             viz_colors: "gradient".into(),
             viz_opacity: 85.0,
             viz_sens: 100.0,
             viz_smooth: 60.0,
-            viz_height: 64.0,
+            viz_height: 24.0,
             viz_gap: 25.0,
             viz_bars: 96.0,
             kara_viz: true,
-            disc_style: "halo".into(),
-            full_lyrics: true,
-            panel_lyrics: true,
+            disc_style: "ripple".into(),
+            full_lyrics: false,
+            panel_lyrics: false,
             cover_shape: "circle".into(),
             output: String::new(),
             crossfade: 0.0,
@@ -431,7 +472,7 @@ impl Default for Settings {
             update_notify: true,
             update_home: true,
             notified: String::new(),
-            autohide_time: true,
+            autohide_time: false,
             ui_alpha: 20.0,
             reduce_motion: false,
             perf: false,
@@ -475,4 +516,7 @@ pub struct Library {
     pub followed: Vec<String>,
     pub renames: HashMap<String, (String, String)>,
     pub searches: Vec<String>,
+    // The station on air, and the ones tuned to lately.
+    pub station: Option<Station>,
+    pub stations: Vec<Station>,
 }

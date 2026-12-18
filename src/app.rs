@@ -226,6 +226,7 @@ impl App {
         match a {
             Act::Play(l, i) => self.core.play_list(l, i),
             Act::Radio(t) => self.core.play_radio(t),
+            Act::Tune(s) => self.core.tune(s),
             Act::Core(f) => f(&mut self.core),
             Act::Open(p) => self.go(p, was.clone()),
             Act::OpenAlbum(a) => {
@@ -657,7 +658,7 @@ impl eframe::App for App {
             v.dialogs(&ctx, l.w, l.h);
             v.sheets(&ctx, c, l.w, l.h);
             v.drop_list(&ctx, l.h);
-            v.island(&ctx, &c.lib.settings, l.w, l.h);
+            v.island(&ctx, &c.lib.settings, l.side, l.w);
         }
         v.toasts(&ctx, c, &l);
 

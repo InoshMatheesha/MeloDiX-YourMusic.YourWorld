@@ -43,6 +43,7 @@ impl View {
                         Page::Local => v.local_page(ui, core, a),
                         Page::Albums => v.albums_page(ui, core, a),
                         Page::Wrapped => v.wrapped_page(ui, core, a),
+                        Page::Radio => v.radio_page(ui, core, a),
                         Page::Playlist(id) => v.playlist_page(ui, core, a, &id),
                         Page::Artist => v.artist_page(ui, core, a, l),
                         _ => 0.0,
@@ -103,7 +104,7 @@ impl View {
 
     // ---------- home ----------
 
-    fn head(&mut self, ui: &Ui, x: f32, y: f32, ic: &str, title: &str, extra: &str) {
+    pub fn head(&mut self, ui: &Ui, x: f32, y: f32, ic: &str, title: &str, extra: &str) {
         let p = ui.painter();
         icon(p, ic, pos2(x + 10.0, y + 16.0), 20.0, self.t.on);
         let r = text(p, pos2(x + 30.0, y + 16.0), Align2::LEFT_CENTER, title, st(22.0, 700, self.t.on));
@@ -774,13 +775,19 @@ impl View {
         let follow = core.lib.followed.contains(&ar.name);
         let blocked = core.lib.blocked_artists.iter().any(|b| b.eq_ignore_ascii_case(&ar.name));
         let mut bx = n.right() + 12.0;
-        for (i, (label, c)) in [(if follow { "Following" } else { "Follow" }, Color32::WHITE), (if blocked { "Unblock" } else { "Block" }, self.t.error)].into_iter().enumerate() {
+        for (i, (label, c)) in [(if follow { "Following" } else { "Follow" }, Color32::WHITE), ("Radio", Color32::WHITE), (if blocked { "Unblock" } else { "Block" }, self.t.error)].into_iter().enumerate() {
             let w = line(&p, label, &st(13.0, 600, c)).size().x + 30.0;
             let b = rr(bx, ny - 17.0, w, 34.0);
             let q = hit(ui, b, ("ar-b", i));
             fill(&p, b, 17.0, fade(self.t.high, if q.hovered() { 0.6 } else { 0.35 }));
             text(&p, b.center(), Align2::CENTER_CENTER, label, st(13.0, 600, c));
-            if q.clicked() {
+            if i == 1 {
+                icon(&p, "radio", pos2(b.left() + 17.0, b.center().y), 15.0, c);
+            }
+            if q.clicked() && i == 1 {
+                let seeds: Vec<Track> = ar.tracks.iter().filter(|t| !core.hidden(t)).take(5).cloned().collect();
+                self.acts.push(Act::Tune(crate::model::Station::artist(&ar.name, seeds)));
+            } else if q.clicked() {
                 let name = ar.name.clone();
                 self.core(move |c| if i == 0 { c.follow(&name) } else { c.block_artist(&name) });
             }
