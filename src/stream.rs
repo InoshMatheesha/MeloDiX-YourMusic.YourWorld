@@ -496,10 +496,39 @@ fn from_opus(p: &Path) -> Result<PathBuf> {
     Ok(out)
 }
 
-// YouTube's audio-only m4a files are DASH ones.
+// YouTube's audio-only m4a files are DASH ones, and in a whole one the boxes
+// follow each other up to the last byte. Pieces of two versions of a song
+// (they differ by 16 bytes) break that chain.
 fn dash_file(p: &Path) -> bool {
+    let Ok(mut f) = File::open(p) else { return false };
+    let Ok(len) = f.metadata().map(|m| m.len()) else { return false };
     let mut head = [0u8; 12];
-    File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head[4..8] == b"ftyp" && &head[8..12] == b"dash"
+    if f.read_exact(&mut head).is_err() || &head[4..8] != b"ftyp" || &head[8..12] != b"dash" {
+        return false;
+    }
+    let mut at = 0u64;
+    while at < len {
+        let mut h = [0u8; 8];
+        if f.seek(SeekFrom::Start(at)).is_err() || f.read_exact(&mut h).is_err() || !h[4..].iter().all(u8::is_ascii_alphanumeric) {
+            return false;
+        }
+        let size = match u32::from_be_bytes([h[0], h[1], h[2], h[3]]) as u64 {
+            0 if &h[4..] == b"mdat" => len - at,
+            1 => {
+                let mut big = [0u8; 8];
+                if f.read_exact(&mut big).is_err() {
+                    return false;
+                }
+                u64::from_be_bytes(big)
+            }
+            n => n,
+        };
+        if size < 8 {
+            return false;
+        }
+        at += size;
+    }
+    at == len
 }
 
 pub fn open(t: &Track, local: Option<String>) -> Result<Arc<Blob>> {
@@ -516,7 +545,7 @@ pub fn open(t: &Track, local: Option<String>) -> Result<Arc<Blob>> {
         return Ok(b.clone());
     }
     if !cloud::is(t) && path.exists() && !dash_file(&path) {
-        // Kept from the time the video stream (itag 18) was used: wrong length, often cut.
+        // The video stream (itag 18) once used, or a copy mixed from two versions.
         let _ = std::fs::remove_file(&path);
     }
     if path.exists() {
@@ -526,24 +555,41 @@ pub fn open(t: &Track, local: Option<String>) -> Result<Arc<Blob>> {
         }
         return Blob::whole(path);
     }
-    let part = cache_dir().join(format!("{id}.part"));
+    // Each download has a file of its own: two of one song (a retry while the
+    // first is still busy) once wrote into one file and mixed two versions.
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = format!("{}-{}", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let part = cache_dir().join(format!("{id}.{n}.part"));
     File::create(&part)?;
     let blob = Arc::new(Blob { path: part, st: Mutex::new(State::default()), cv: Condvar::new() });
     map.insert(id.clone(), blob.clone());
     drop(map);
     let (b, t) = (blob.clone(), t.clone());
     crate::util::go(move || {
+        // Only this download's own entry goes; a newer one for the song stays.
+        let forget = |b: &Arc<Blob>| {
+            let mut m = live().lock().unwrap();
+            if m.get(&id).is_some_and(|x| Arc::ptr_eq(x, b)) {
+                m.remove(&id);
+            }
+        };
         if let Err(e) = if cloud::is(&t) { fetch_cloud(&t, &b) } else { fetch(&|size| stream_url(&id, size), &b) } {
             log::warn!("stream {id}: {e:#}");
             b.set(|s| s.err = Some(format!("{e}")));
-            live().lock().unwrap().remove(&id);
+            forget(&b);
+            return;
+        }
+        if !cloud::is(&t) && !dash_file(&b.path) {
+            log::warn!("stream {id}: the finished file is damaged, not kept");
+            forget(&b);
             return;
         }
         // Readers keep the .part open, so the finished copy gets the final name.
-        if std::fs::copy(&b.path, &path).is_err() {
-            let _ = std::fs::remove_file(&path);
+        let tmp = cache_dir().join(format!("{id}.{n}.tmp"));
+        if std::fs::copy(&b.path, &tmp).is_err() || std::fs::rename(&tmp, &path).is_err() {
+            let _ = std::fs::remove_file(&tmp);
         }
-        live().lock().unwrap().remove(&id);
+        forget(&b);
     });
     Ok(blob)
 }
@@ -616,6 +662,10 @@ fn fetch(find: &dyn Fn(Option<u64>) -> Result<String>, b: &Blob) -> Result<()> {
             let r = r.error_for_status()?;
             let t = r.headers().get("content-range").and_then(|v| v.to_str().ok()).and_then(|v| v.rsplit('/').next()).and_then(|v| v.parse().ok());
             let t = t.or(if r.status().as_u16() == 200 { r.content_length() } else { None });
+            // Another size is another version of the song: its bytes do not fit.
+            if total.is_some_and(|n| t.is_some_and(|m| m != n)) || (at > 0 && r.status().as_u16() == 200) {
+                bail!(CUT);
+            }
             Ok((r.bytes()?.to_vec(), t))
         };
         match step() {
@@ -659,7 +709,7 @@ pub fn trim_cache(limit_mb: f32) {
     for e in std::fs::read_dir(cache_dir()).into_iter().flatten().flatten() {
         let p = e.path();
         let Ok(m) = e.metadata() else { continue };
-        if p.extension().is_some_and(|x| x == "part") {
+        if p.extension().is_some_and(|x| x == "part" || x == "tmp") {
             let busy = live().lock().unwrap().values().any(|b| b.path == p);
             if !busy {
                 let _ = std::fs::remove_file(&p);
@@ -887,9 +937,19 @@ mod tests {
     #[test]
     fn only_dash_copies_are_kept() {
         let p = std::env::temp_dir().join(format!("melodix-dash-{}", std::process::id()));
-        std::fs::write(&p, b"\0\0\0\x18ftypdash\0\0\0\0iso6mp41").unwrap();
+        let boxed = |kind: &[u8; 4], body: usize| [&((8 + body) as u32).to_be_bytes()[..], kind, &vec![7u8; body]].concat();
+        let ftyp = [&24u32.to_be_bytes()[..], b"ftypdash\0\0\0\0iso6mp41"].concat();
+        let whole = [ftyp.clone(), boxed(b"moov", 30), boxed(b"sidx", 12), boxed(b"moof", 20), boxed(b"mdat", 500)].concat();
+        std::fs::write(&p, &whole).unwrap();
         assert!(dash_file(&p));
-        std::fs::write(&p, b"\0\0\0\x18ftypmp42\0\0\0\0isommp42").unwrap();
+        // Two versions joined: the chain runs past the end, or into audio bytes.
+        std::fs::write(&p, &whole[..whole.len() - 16]).unwrap();
+        assert!(!dash_file(&p));
+        let mut shifted = whole.clone();
+        shifted.splice(70..70, [0u8; 16]);
+        std::fs::write(&p, &shifted).unwrap();
+        assert!(!dash_file(&p));
+        std::fs::write(&p, [&24u32.to_be_bytes()[..], b"ftypmp42\0\0\0\0isommp42"].concat()).unwrap();
         assert!(!dash_file(&p));
         std::fs::write(&p, b"ID3").unwrap();
         assert!(!dash_file(&p));
@@ -916,6 +976,8 @@ mod tests {
                     let range = req.lines().find_map(|l| l.strip_prefix("range: bytes=")).unwrap_or("0-").to_string();
                     let (a, z) = range.split_once('-').unwrap();
                     let a: usize = a.parse().unwrap();
+                    // /swap hands out, past the first piece, a version 16 bytes longer.
+                    let data = if req.starts_with("get /swap") && a > 0 { Arc::new([vec![0u8; 16], data.to_vec()].concat()) } else { data };
                     let z: usize = z.parse().unwrap_or(data.len() - 1).min(data.len() - 1);
                     let head = if req.starts_with("get /cut") && z >= 600_000 {
                         "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_string()
@@ -948,6 +1010,18 @@ mod tests {
         assert!(b.all_here() && b.failed().is_none());
         assert_eq!(*asked.lock().unwrap(), [None, Some(data.len() as u64)]);
         assert!(std::fs::read(&p).unwrap() == *data, "the joined file differs");
+        // A link that turns into the longer version halfway is dropped the same way.
+        File::create(&p).unwrap();
+        let b = Blob { path: p.clone(), st: Mutex::new(State::default()), cv: Condvar::new() };
+        asked.lock().unwrap().clear();
+        let find = |size: Option<u64>| -> Result<String> {
+            asked.lock().unwrap().push(size);
+            let kind = if size.is_some() { "whole" } else { "swap" };
+            Ok(format!("http://127.0.0.1:{port}/{kind}?clen={}", data.len()))
+        };
+        fetch(&find, &b).unwrap();
+        assert_eq!(*asked.lock().unwrap(), [None, Some(data.len() as u64)]);
+        assert!(std::fs::read(&p).unwrap() == *data, "versions were mixed");
         // A checked link must reach the end.
         assert_eq!(check_link(&format!("http://127.0.0.1:{port}/cut?clen={}", data.len())).unwrap_err().to_string(), CUT);
         check_link(&format!("http://127.0.0.1:{port}/whole?clen={}", data.len())).unwrap();

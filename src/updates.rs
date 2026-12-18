@@ -6,7 +6,6 @@ use crate::shell::ease;
 use crate::theme::*;
 use crate::{net, store, util};
 use anyhow::{Result, anyhow, bail};
-use egui::text::LayoutJob;
 use egui::*;
 use serde_json::Value;
 use std::f32::consts::{FRAC_PI_2, TAU};
@@ -26,6 +25,8 @@ pub struct Info {
     pub version: String,
     pub notes: String,
     pub at: f64,
+    // The release page, for the full notes.
+    page: String,
     url: String,
     name: String,
     sha: String,
@@ -55,6 +56,15 @@ pub fn state() -> Up {
     UP.lock().unwrap().clone()
 }
 
+// Tour pictures: a made-up release in a given stage.
+#[cfg(feature = "tour")]
+pub fn pretend(stage: Stage, version: &str, notes: &str) {
+    let mut u = UP.lock().unwrap();
+    u.stage = stage;
+    u.error.clear();
+    u.info = Some(Info { version: version.into(), notes: notes.into(), at: store::now_ms() - 2.0 * 3600e3, ..Default::default() });
+}
+
 fn change(ctx: &Context, f: impl FnOnce(&mut Up)) {
     f(&mut UP.lock().unwrap());
     ctx.request_repaint();
@@ -78,7 +88,7 @@ fn newest(list: &Value) -> Option<Info> {
         let s = |v: &Value| v.as_str().unwrap_or("").to_string();
         let version = s(&r["tag_name"]).trim_start_matches(|c: char| !c.is_ascii_digit()).to_string();
         if best.as_ref().is_none_or(|b| newer(&version, &b.version)) {
-            best = Some(Info { version, notes: s(&r["body"]), at: util::iso_ms(&s(&r["published_at"])), url: s(&a["browser_download_url"]), name: s(&a["name"]), sha: s(&a["digest"]).trim_start_matches("sha256:").to_string() });
+            best = Some(Info { version, notes: s(&r["body"]), at: util::iso_ms(&s(&r["published_at"])), page: s(&r["html_url"]), url: s(&a["browser_download_url"]), name: s(&a["name"]), sha: s(&a["digest"]).trim_start_matches("sha256:").to_string() });
         }
     }
     best
@@ -265,22 +275,93 @@ fn notes(md: &str) -> Vec<Note> {
     out
 }
 
-// Bold and code pieces of one line.
-fn rich(s: &str, size: f32, width: f32) -> LayoutJob {
-    let mut j = LayoutJob::default();
-    j.wrap.max_width = width;
-    for (i, part) in s.split("**").enumerate() {
-        for (k, q) in part.split('`').enumerate().filter(|q| !q.1.is_empty()) {
-            let mut f = TextFormat { font_id: font(size, if i % 2 == 1 { 700 } else { 400 }), color: if i % 2 == 1 { Color32::WHITE } else { white(0.86) }, line_height: Some(size * 1.5), ..Default::default() };
-            if k % 2 == 1 {
-                f.font_id = font(size * 0.92, 400);
-                f.background = white(0.1);
-                f.expand_bg = 2.0;
-            }
-            j.append(q, 0.0, f);
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kind {
+    New,
+    Fixed,
+    Faster,
+    Better,
+}
+
+impl Kind {
+    fn of(head: &str) -> Kind {
+        let h = head.to_lowercase();
+        if h.contains("fix") {
+            Kind::Fixed
+        } else if ["fast", "speed", "perform", "quick"].iter().any(|w| h.contains(w)) {
+            Kind::Faster
+        } else if ["improv", "better", "change", "polish"].iter().any(|w| h.contains(w)) {
+            Kind::Better
+        } else {
+            Kind::New
         }
     }
-    j
+    fn tag(self) -> &'static str {
+        match self {
+            Kind::New => "NEW",
+            Kind::Fixed => "FIXED",
+            Kind::Faster => "FASTER",
+            Kind::Better => "IMPROVED",
+        }
+    }
+    fn icon(self) -> &'static str {
+        match self {
+            Kind::New => "sparkle",
+            Kind::Fixed => "check",
+            Kind::Faster => "gauge",
+            Kind::Better => "h-star",
+        }
+    }
+    fn color(self, accent: Color32) -> Color32 {
+        match self {
+            Kind::New => accent,
+            Kind::Fixed => GREEN,
+            Kind::Faster => Color32::from_rgb(0xFF, 0xB3, 0x40),
+            Kind::Better => Color32::from_rgb(0x64, 0xD2, 0xFF),
+        }
+    }
+}
+
+// One short line per change: the bold lead of each point, or its first
+// sentence. Paragraphs (install tips, checksums) are left out.
+fn summary(md: &str) -> Vec<(Kind, String)> {
+    let mut kind = Kind::New;
+    let mut out = vec![];
+    for n in notes(md) {
+        match n {
+            Note::Head(h) => kind = Kind::of(&h),
+            Note::Item(s) => {
+                let lead = match s.strip_prefix("**").and_then(|r| r.split_once("**")) {
+                    Some((b, _)) => b.to_string(),
+                    None => s.split(". ").next().unwrap_or(&s).to_string(),
+                };
+                let lead = lead.replace(['*', '`'], "");
+                let lead = lead.trim().trim_end_matches(['.', ':']).trim_matches('"');
+                if !lead.is_empty() {
+                    out.push((kind, lead.to_string()));
+                }
+            }
+            Note::Para(_) => {}
+        }
+    }
+    if out.is_empty() {
+        out.push((Kind::Better, "Bug fixes and improvements".into()));
+    }
+    out
+}
+
+// "2 fixes · 1 speed-up", for the small capsule.
+fn counts(list: &[(Kind, String)]) -> String {
+    let n = |k: Kind| list.iter().filter(|x| x.0 == k).count();
+    let mut out = vec![];
+    for (k, one, many) in [(Kind::New, "new feature", "new features"), (Kind::Fixed, "fix", "fixes"), (Kind::Faster, "speed-up", "speed-ups"), (Kind::Better, "improvement", "improvements")] {
+        match n(k) {
+            0 => {}
+            1 => out.push(format!("1 {one}")),
+            c => out.push(format!("{c} {many}")),
+        }
+    }
+    out.join(" \u{b7} ")
 }
 
 // ---------- drawing ----------
@@ -293,6 +374,9 @@ pub struct Isle {
     until: f64,
     pub notes: bool,
     last: String,
+    // When the card last opened, for its rows to come in one by one.
+    opened: f64,
+    was_full: bool,
 }
 
 fn ring(p: &Painter, c: Pos2, rad: f32, w: f32, from: f32, share: f32, col: Color32) {
@@ -429,6 +513,8 @@ impl View {
         }
     }
 
+    // The capsule at the top while an update is on its way, and the card it
+    // opens into: a short summary of the release, never the whole notes.
     pub fn island(&mut self, ctx: &Context, s: &Settings, w: f32, h: f32) {
         let u = state();
         let news = matches!(u.stage, Stage::Available | Stage::Loading(_) | Stage::Ready(_));
@@ -438,12 +524,12 @@ impl View {
         };
         let t = self.t;
         let now = self.time;
-        let ver = format!("v{}", info.version);
         let (c, kind) = match u.stage {
             Stage::Ready(_) => (GREEN, "ready"),
             Stage::Loading(_) => (t.primary, "loading"),
             _ => (t.primary, "new"),
         };
+        let part = if let Stage::Loading(n) = u.stage { Some(n as f32 / 100.0) } else { None };
         if self.isle.size.x == 0.0 {
             self.isle.shown = now;
         }
@@ -452,50 +538,48 @@ impl View {
             self.isle.last = kind.into();
             self.isle.until = now + if kind == "ready" { 10.0 } else { 6.0 };
         }
-        let (label, sub, act) = match u.stage {
-            Stage::Loading(p) => (format!("Downloading {p}%"), format!("{ver} \u{b7} restart when it is ready"), ""),
-            Stage::Ready(_) => ("Update ready".into(), format!("{ver} \u{b7} restart to install"), "Restart"),
-            _ => ("Update available".to_string(), ver.clone(), "Update"),
-        };
         let full = self.isle.notes;
-        let open = full || now < self.isle.until || kind == "loading";
-        let p0 = ctx.layer_painter(LayerId::background());
-        let g = line(&p0, &label, &st(if open { 16.03 } else { 14.84 }, 600, Color32::WHITE));
-        let g2 = line(&p0, &sub, &st(13.0625, 400, white(0.62)));
-        let nb = line(&p0, "What's new", &st(14.84, 600, Color32::WHITE)).size().x + 28.0;
-        let ab = if act.is_empty() { 0.0 } else { line(&p0, act, &st(14.84, 600, Color32::BLACK)).size().x + 28.0 };
-        let goal = if full {
-            vec2(480f32.min(w - 32.0), 0.0)
-        } else if open {
-            vec2(6.0 + 30.0 + 8.0 + g.size().x.max(g2.size().x) + 8.0 + 12.0 + nb + if ab > 0.0 { 6.0 + ab } else { 0.0 } + 5.0, 42.9)
-        } else {
-            vec2(3.0 + 24.0 + 8.0 + g.size().x + 8.0 + 10.0, 30.0)
-        };
-        // Notes are laid out first: they decide the height.
-        let mut body: Vec<(f32, std::sync::Arc<Galley>, bool)> = vec![];
-        let mut tall = 0.0;
-        if full {
-            for n in notes(&info.notes) {
-                let (j, dx, before, after) = match &n {
-                    Note::Head(s) => {
-                        let mut j = rich(s, 16.03, goal.x - 32.0);
-                        j.sections.iter_mut().for_each(|x| {
-                            x.format.color = c;
-                            x.format.font_id = font(16.03, 700);
-                        });
-                        (j, 0.0, 10.0, 4.0)
-                    }
-                    Note::Item(s) => (rich(s, 15.4375, goal.x - 50.0), 18.0, 1.5, 1.5),
-                    Note::Para(s) => (rich(s, 15.4375, goal.x - 32.0), 0.0, 4.0, 4.0),
-                };
-                let g = p0.layout_job(j);
-                tall += before;
-                body.push((tall, g.clone(), dx > 0.0));
-                tall += g.size().y + after;
-            }
+        if full && !self.isle.was_full {
+            self.isle.opened = now;
         }
-        let view = tall.min(310f32.min(h * 0.6 - 50.0));
-        let goal = if full { vec2(goal.x, 13.0 + 34.9 + 42.0 + view + 10.0) } else { goal };
+        self.isle.was_full = full;
+        let open = full || now < self.isle.until || kind == "loading";
+        let list = summary(&info.notes);
+        let name = format!("Melodix {}", info.version);
+        let (title, sub, act) = match u.stage {
+            Stage::Loading(n) => (format!("Downloading {n}%"), format!("{name} \u{b7} keep listening"), ""),
+            Stage::Ready(_) => ("Update ready".to_string(), format!("{name} \u{b7} restart to install"), "Restart"),
+            _ => ("Update available".to_string(), format!("{name} \u{b7} {}", counts(&list)), "Update"),
+        };
+        let short = match u.stage {
+            Stage::Loading(n) => format!("Updating \u{b7} {n}%"),
+            Stage::Ready(_) => "Restart to update".to_string(),
+            _ => format!("Melodix {} is here", info.version),
+        };
+        let p0 = ctx.layer_painter(LayerId::background());
+        let g_title = line(&p0, &title, &st(15.4375, 650, Color32::WHITE));
+        let g_sub = line(&p0, &sub, &st(12.8, 400, white(0.6)));
+        let g_short = line(&p0, &short, &st(14.25, 600, Color32::WHITE));
+        let pill_w = |s: &str| line(&p0, s, &st(14.25, 600, Color32::WHITE)).size().x + 30.0;
+        let (det_w, act_w) = (pill_w("Details"), if act.is_empty() { 0.0 } else { pill_w(act) });
+
+        // ---- the card's contents decide its size ----
+        let cw = 452f32.min(w - 32.0);
+        let shown_rows = list.len().min(5);
+        let chip_w = |k: Kind| line(&p0, k.tag(), &st(10.7, 700, Color32::WHITE)).size().x + 16.0;
+        let text_w = cw - 32.0 - 30.0 - 12.0 - 64.0;
+        let rows: Vec<(Kind, std::sync::Arc<Galley>)> = list.iter().take(shown_rows).map(|(k, s)| (*k, lay(&p0, s, &st(15.0, 500, white(0.92)), text_w, 2, Some(20.0), Align::LEFT))).collect();
+        let rows_h: f32 = rows.iter().map(|r| r.1.size().y.max(30.0) + 10.0).sum();
+        let more = list.len().saturating_sub(shown_rows);
+        let card_h = 18.0 + 52.0 + 20.0 + 16.0 + 12.0 + rows_h + if more > 0 { 24.0 } else { 0.0 } + 8.0 + 62.0;
+
+        let goal = if full {
+            vec2(cw, card_h.min(h - 24.0))
+        } else if open {
+            vec2(7.0 + 34.0 + 10.0 + g_title.size().x.max(g_sub.size().x) + 16.0 + det_w + if act_w > 0.0 { 6.0 + act_w } else { 0.0 } + 7.0, 48.0)
+        } else {
+            vec2(4.0 + 26.0 + 9.0 + g_short.size().x + 14.0, 34.0)
+        };
         let k = 1.0 - (-self.dt * 11.0).exp();
         if self.isle.size.x == 0.0 || s.reduce_motion {
             self.isle.size = goal;
@@ -515,90 +599,199 @@ impl View {
         }
         let drop = if s.reduce_motion { 0.0 } else { (1.0 - ease(a)) * -46.0 + (a * std::f32::consts::PI).sin() * 5.0 * a };
         let size = self.isle.size;
-        let r = rr(w / 2.0 - size.x / 2.0, 5.0 + drop, size.x, size.y);
-        let round = if full { 26.0 } else { 22.0f32.min(r.height() / 2.0) };
+        let r = rr(w / 2.0 - size.x / 2.0, 6.0 + drop, size.x, size.y);
+        let round = if full { 28.0 } else { (r.height() / 2.0).min(24.0) };
+        // Contents wait for the shape to get near its goal, so nothing spills.
+        let settled = (1.0 - (goal - size).length() / 60.0).clamp(0.0, 1.0);
         let mut go = false;
+        let mut later = false;
+        let page = if info.page.is_empty() { format!("https://github.com/{REPO}/releases/latest") } else { info.page.clone() };
         layer(ctx, "island", Order::Tooltip, r, |ui| {
             let p = ui.painter().with_clip_rect(ctx.content_rect());
-            shadow(&p, r, round, 14.0, 36.0, 0.0, black(0.5 * a));
-            if open {
-                shadow(&p, r, round, 0.0, 24.0, 0.0, fade(c, 0.22 * a));
-            }
-            fill(&p, r, round, Color32::from_rgb(14, 15, 20).gamma_multiply(a));
-            radial(&p, r, round, vec2(0.28, 0.0), vec2(1.2, 1.5), 0.55, white(0.1 * a));
-            stroke(&p, r, round, 0.7, white(0.12 * a));
+            // Body: deep glass with a glow of the state's colour.
+            shadow(&p, r, round, 16.0, 40.0, 0.0, black(0.55 * a));
+            shadow(&p, r, round, 0.0, if full { 34.0 } else { 22.0 }, 0.0, fade(c, (if open { 0.26 } else { 0.14 }) * a));
+            fill(&p, r, round, Color32::from_rgb(13, 14, 19).gamma_multiply(a));
+            radial(&p, r, round, vec2(0.0, 0.0), vec2(1.1, if full { 0.75 } else { 1.6 }), 0.7, fade(c, 0.2 * a));
+            radial(&p, r, round, vec2(1.0, 1.0), vec2(0.9, 0.9), 0.6, white(0.035 * a));
+            stroke(&p, r, round, 1.0, white(0.11 * a));
+            stroke(&p, r.shrink(1.0), round - 1.0, 0.6, fade(c, 0.18 * a));
             let p = ui.painter().with_clip_rect(r);
-            let (pad, od) = if open { (if full { 10.0 } else { 6.0 }, 30.0) } else { (3.0, 24.0) };
-            let cy = if full { r.top() + 8.0 + 17.45 } else { r.center().y };
-            let o = pos2(r.left() + pad + od / 2.0, cy);
-            shadow(&p, Rect::from_center_size(o, Vec2::splat(od)), od / 2.0, 0.0, 14.0, 0.0, fade(c, 0.32 * a));
-            p.circle_filled(o, od / 2.0, fade(c, 0.2 * a));
-            if let Stage::Loading(n) = u.stage {
-                p.circle_stroke(o, od * 0.41, Stroke::new(2.4, white(0.14)));
-                ring(&p, o, od * 0.41, 2.4, -FRAC_PI_2, n as f32 / 100.0, c);
-            }
-            let dy = if kind == "new" && now - self.isle.shown < 7.2 { (1.0 - (now as f32 * TAU / 2.4).cos()) * 1.0 } else { 0.0 };
-            icon(&p, if kind == "ready" { "check" } else { "arrow-down" }, o + vec2(0.0, dy), 13.0, fade(c, a));
-            let tx = o.x + od / 2.0 + 8.0;
-            if open {
-                p.galley(pos2(tx, cy - 17.45), g, white(a));
-                p.galley(pos2(tx, cy + 1.75), g2, white(0.62 * a));
-            } else {
-                p.galley(pos2(tx, cy - g.size().y / 2.0), g, white(a));
-            }
             let main = hit(ui, r, "isle-main");
-            if open {
-                let mut x = r.right() - if full { 8.0 } else { 5.0 };
-                let mut b = |w: f32, s: &str, prime: bool| {
-                    x -= w;
-                    let b = rr(x, cy - 14.0, w, 28.0);
-                    x -= 6.0;
-                    let q = hit(ui, b, ("isle", prime));
-                    let hov = q.hovered() as u8 as f32;
-                    fill(&p, b, 14.0, if prime { mix(c, Color32::WHITE, 0.14 * hov) } else { white(0.1 + 0.06 * hov) });
-                    text(&p, b.center(), Align2::CENTER_CENTER, s, st(14.84, 600, if prime { Color32::BLACK } else { Color32::WHITE }));
-                    q.clicked()
-                };
-                if !act.is_empty() && b(ab, act, true) {
-                    go = true;
+
+            // A capsule button in the island's own dark style.
+            let pill = |ui: &Ui, b: Rect, key: &str, label: &str, fg: Color32, bg: Color32, hov_bg: Color32| {
+                let q = hit(ui, b, key);
+                let hv = ui.ctx().animate_bool_with_time(q.id.with("h"), q.hovered(), 0.14);
+                fill(&p, b, b.height() / 2.0, mix(bg, hov_bg, hv));
+                text(&p, b.center(), Align2::CENTER_CENTER, label, st(14.25, 600, fg));
+                q.clicked()
+            };
+            // The app's own icon, with a badge for the state.
+            let tile = |o: Pos2, side: f32| {
+                let tr = Rect::from_center_size(o, Vec2::splat(side));
+                shadow(&p, tr, side * 0.29, 0.0, side * 0.45, 0.0, fade(c, 0.45 * a));
+                logo(&p, &s.app_icon, tr, side * 0.29);
+                let bo = tr.right_bottom() - vec2(side * 0.1, side * 0.1);
+                let br = (side * 0.2).max(5.0);
+                match u.stage {
+                    Stage::Ready(_) => {
+                        p.circle_filled(bo, br + 1.5, Color32::from_rgb(13, 14, 19));
+                        p.circle_filled(bo, br, GREEN);
+                        icon(&p, "check", bo, br * 1.3, Color32::from_rgb(4, 0x21, 0x0d));
+                    }
+                    Stage::Available => {
+                        // A soft ping behind a download badge.
+                        let ping = ((now * 0.8).fract()) as f32;
+                        p.circle_filled(bo, br + 1.5 + ping * br * 1.2, fade(NEON[1], 0.45 * (1.0 - ping) * a));
+                        p.circle_filled(bo, br + 1.5, Color32::from_rgb(13, 14, 19));
+                        p.circle_filled(bo, br, NEON[1]);
+                        icon(&p, "arrow-down", bo, br * 1.35, Color32::WHITE);
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
+                    }
+                    _ => {}
                 }
-                if b(nb, "What's new", false) {
-                    self.isle.notes = !full;
-                    self.isle.until = now + 2.5;
+            };
+
+            if full {
+                let f = settled;
+                let x0 = r.left() + 18.0;
+                let mut y = r.top() + 18.0;
+                // Header: icon, name, when.
+                tile(pos2(x0 + 26.0, y + 26.0), 52.0);
+                text(&p, pos2(x0 + 68.0, y + 15.0), Align2::LEFT_CENTER, &name, st(20.5, 700, white(f)));
+                let when = if info.at > 0.0 { format!("Released {}", ago(info.at)) } else { "New release".into() };
+                text(&p, pos2(x0 + 68.0, y + 38.0), Align2::LEFT_CENTER, &format!("{when} \u{b7} you have {VERSION}"), st(13.0, 400, white(0.55 * f)));
+                let xb = rr(r.right() - 18.0 - 32.0, y + 2.0, 32.0, 32.0);
+                let xq = hit(ui, xb, "isle-close");
+                p.circle_filled(xb.center(), 16.0, white(if xq.hovered() { 0.14 } else { 0.07 } * f));
+                icon(&p, "close", xb.center(), 14.0, white(0.8 * f));
+                if xq.clicked() {
+                    later = true;
+                }
+                y += 52.0 + 20.0;
+                // The summary.
+                text(&p, pos2(x0, y + 8.0), Align2::LEFT_CENTER, "HIGHLIGHTS", st(11.4, 700, white(0.42 * f)));
+                p.hline(x0 + 92.0..=r.right() - 18.0, y + 8.0, Stroke::new(1.0, white(0.07 * f)));
+                y += 16.0 + 12.0;
+                for (i, (kd, g)) in rows.iter().enumerate() {
+                    // Rows come in one after another.
+                    let ra = (((now - self.isle.opened) as f32 - 0.12 - i as f32 * 0.06) / 0.28).clamp(0.0, 1.0) * f;
+                    if ra < 1.0 && !s.reduce_motion {
+                        ui.ctx().request_repaint();
+                    }
+                    let ra = if s.reduce_motion { f } else { ra };
+                    let dx = (1.0 - ease(ra)) * 10.0;
+                    let rh = g.size().y.max(30.0);
+                    let kc = kd.color(t.primary);
+                    let o = pos2(x0 + 15.0 + dx, y + rh / 2.0);
+                    p.circle_filled(o, 15.0, fade(kc, 0.16 * ra));
+                    icon(&p, kd.icon(), o, 15.0, fade(kc, ra));
+                    p.galley(pos2(x0 + 42.0 + dx, y + (rh - g.size().y) / 2.0), g.clone(), white(0.92 * ra));
+                    let cw2 = chip_w(*kd);
+                    let cr = rr(r.right() - 18.0 - cw2, y + rh / 2.0 - 10.0, cw2, 20.0);
+                    fill(&p, cr, 10.0, fade(kc, 0.15 * ra));
+                    text(&p, cr.center(), Align2::CENTER_CENTER, kd.tag(), st(10.7, 700, fade(kc, ra)));
+                    y += rh + 10.0;
+                }
+                if more > 0 {
+                    text(&p, pos2(x0 + 42.0, y + 8.0), Align2::LEFT_CENTER, &format!("+{more} more in the full notes"), st(13.0, 500, white(0.5 * f)));
+                    y += 24.0;
+                }
+                // Footer: the full notes on GitHub, and what to do now.
+                let fy = r.bottom() - 62.0;
+                let _ = y;
+                p.hline(r.left() + 1.0..=r.right() - 1.0, fy, Stroke::new(1.0, white(0.07 * f)));
+                let cy = fy + 31.0;
+                let lg = line(&p0, "Full release notes", &st(13.6, 500, Color32::WHITE));
+                let lr = Rect::from_min_size(pos2(x0, cy - 11.0), vec2(lg.size().x + 22.0, 22.0));
+                let lq = hit(ui, lr, "isle-page");
+                let lc = white(if lq.hovered() { 0.92 } else { 0.58 } * f);
+                p.galley(pos2(x0, cy - lg.size().y / 2.0), lg, lc);
+                icon(&p, "link", pos2(lr.right() - 7.0, cy), 13.0, lc);
+                if lq.clicked() {
+                    let _ = open::that_detached(&page);
+                }
+                let mut bx = r.right() - 18.0;
+                match (&u.stage, part) {
+                    (_, Some(n)) => {
+                        let bw = 176.0;
+                        let br = rr(bx - bw, cy - 18.0, bw, 36.0);
+                        fill(&p, br, 18.0, white(0.08 * f));
+                        let done = rr(br.left(), br.top(), (bw * n).max(36.0), 36.0);
+                        hgrad(&p, done, 18.0, &[(0.0, fade(c, 0.55 * f)), (1.0, fade(c, 0.95 * f))]);
+                        text(&p, br.center(), Align2::CENTER_CENTER, &format!("Downloading {}%", (n * 100.0) as u32), st(14.25, 600, white(f)));
+                        ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+                        bx -= bw + 8.0;
+                    }
+                    (stage, None) => {
+                        let label = if matches!(stage, Stage::Ready(_)) { "Restart now" } else { "Update now" };
+                        let bw = pill_w(label) + 10.0;
+                        let br = rr(bx - bw, cy - 18.0, bw, 36.0);
+                        shadow(&p, br, 18.0, 4.0, 16.0, 0.0, fade(c, 0.4 * f));
+                        let dark = Color32::from_rgb(4, 0x21, 0x0d);
+                        let fg = if c == GREEN { dark } else { t.on_primary };
+                        if pill(ui, br, "isle-go", label, fade(fg, f), fade(c, f), fade(mix(c, Color32::WHITE, 0.16), f)) {
+                            go = true;
+                        }
+                        bx -= bw + 8.0;
+                    }
+                }
+                let lw = pill_w("Later");
+                if pill(ui, rr(bx - lw, cy - 18.0, lw, 36.0), "isle-later", "Later", white(0.9 * f), white(0.08 * f), white(0.15 * f)) {
+                    later = true;
+                }
+            } else {
+                let side = if open { 34.0 } else { 26.0 };
+                let o = pos2(r.left() + (if open { 7.0 } else { 4.0 }) + side / 2.0, r.center().y);
+                tile(o, side);
+                let tx = o.x + side / 2.0 + if open { 10.0 } else { 9.0 };
+                if open {
+                    let f = settled;
+                    p.galley(pos2(tx, r.center().y - 18.0), g_title, white(f));
+                    p.galley(pos2(tx, r.center().y + 1.5), g_sub, white(0.6 * f));
+                    let mut x = r.right() - 7.0;
+                    if !act.is_empty() {
+                        x -= act_w;
+                        let fg = if c == GREEN { Color32::from_rgb(4, 0x21, 0x0d) } else { t.on_primary };
+                        if pill(ui, rr(x, r.center().y - 15.0, act_w, 30.0), "isle-act", act, fade(fg, f), fade(c, f), fade(mix(c, Color32::WHITE, 0.16), f)) {
+                            go = true;
+                        }
+                        x -= 6.0;
+                    }
+                    x -= det_w;
+                    if pill(ui, rr(x, r.center().y - 15.0, det_w, 30.0), "isle-det", "Details", white(0.92 * f), white(0.09 * f), white(0.16 * f)) {
+                        self.isle.notes = true;
+                    }
+                } else {
+                    p.galley(pos2(tx, r.center().y - g_short.size().y / 2.0), g_short, white(a));
+                }
+                // Download progress runs along the bottom edge.
+                if let Some(n) = part {
+                    let lane = rr(r.left() + round, r.bottom() - 3.0, r.width() - 2.0 * round, 2.0);
+                    fill(&p, lane, 1.0, white(0.1));
+                    fill(&p, rr(lane.left(), lane.top(), lane.width() * n, 2.0), 1.0, c);
                 }
             }
-            if main.clicked() {
+            if main.clicked() && !full {
                 if open {
-                    self.isle.notes = !full;
+                    self.isle.notes = true;
                 }
                 self.isle.until = now + 8.0;
             }
             if ui.rect_contains_pointer(r) && open && !full {
                 self.isle.until = self.isle.until.max(now + 2.5);
             }
-            if full {
-                let top = r.top() + 8.0 + 34.9 + 4.0;
-                p.hline(r.left() + 10.0..=r.right() - 8.0, top, Stroke::new(1.0, white(0.08)));
-                text(&p, pos2(r.left() + 16.0, top + 22.0), Align2::LEFT_CENTER, &format!("What's new in {ver}"), st(16.625, 700, Color32::WHITE));
-                text(&p, pos2(r.right() - 14.0, top + 22.0), Align2::RIGHT_CENTER, &ago(info.at), st(13.656, 400, white(0.55)));
-                let area = Rect::from_min_max(pos2(r.left() + 16.0, top + 38.0), pos2(r.right() - 16.0, r.bottom() - 8.0));
-                self.scrolled(ui, area, area.expand2(vec2(4.0, 0.0)), "isle-notes", None, |_, ui, y| {
-                    for (dy, g, dot) in &body {
-                        let x = area.left() + if *dot { 18.0 } else { 0.0 };
-                        if *dot {
-                            ui.painter().circle_filled(pos2(area.left() + 8.0, y + dy + 11.6), 2.4, white(0.86));
-                        }
-                        ui.painter().galley(pos2(x, y + dy), g.clone(), Color32::WHITE);
-                    }
-                    tall
-                });
-            }
         });
         if go {
             self.press_update(ctx, &u.stage);
         }
-        // A click elsewhere or Escape folds the notes away.
-        if full && now > self.isle.shown + 0.1 {
+        if later {
+            self.isle.notes = false;
+            self.isle.until = now;
+        }
+        // A click elsewhere or Escape folds the card away.
+        if full && now > self.isle.opened + 0.1 {
             let away = ctx.input(|i| i.key_pressed(Key::Escape) || i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !r.contains(q)));
             if away {
                 self.isle.notes = false;
@@ -634,6 +827,15 @@ mod tests {
         let i = newest(&l).unwrap();
         assert_eq!((i.version.as_str(), i.sha.as_str()), ("3.0.2", "ab"));
         assert!(i.at > 1.7e12);
+    }
+
+    #[test]
+    fn summary_keeps_one_line_per_change() {
+        let md = "## Fixed\n- **Songs skipping** after 15 s. More words.\n- Wrong length on the bar. It was long.\n\n## Faster\n- Songs start about twice as fast\n\nInstall tip\n---\n- **Not this**";
+        let s = summary(md);
+        assert_eq!(s, vec![(Kind::Fixed, "Songs skipping".into()), (Kind::Fixed, "Wrong length on the bar".into()), (Kind::Faster, "Songs start about twice as fast".into())]);
+        assert_eq!(counts(&s), "2 fixes \u{b7} 1 speed-up");
+        assert_eq!(summary("Just text"), vec![(Kind::Better, "Bug fixes and improvements".into())]);
     }
 
     #[test]

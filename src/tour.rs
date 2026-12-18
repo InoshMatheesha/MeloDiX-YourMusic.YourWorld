@@ -38,7 +38,26 @@ fn hold(x: f32, y: f32) {
 
 type Step = (&'static str, f64, fn(&mut Core, &mut View));
 
+// Release notes as they are written on GitHub.
+const NOTES: &str = include_str!("tour_notes.md");
+
 const STEPS: &[Step] = &[
+    ("upd_new", 2.5, |_, v| {
+        v.page = Page::Home;
+        crate::updates::pretend(crate::updates::Stage::Available, "3.0.9", NOTES);
+    }),
+    ("upd_notes", 1.5, |_, v| v.isle.notes = true),
+    ("upd_loading", 1.5, |_, v| {
+        v.isle.notes = false;
+        crate::updates::pretend(crate::updates::Stage::Loading(42), "3.0.9", NOTES);
+    }),
+    ("upd_card_loading", 1.5, |_, v| v.isle.notes = true),
+    ("upd_ready", 1.5, |_, v| {
+        v.isle.notes = false;
+        crate::updates::pretend(crate::updates::Stage::Ready(Default::default()), "3.0.9", NOTES);
+    }),
+    ("upd_card_ready", 1.5, |_, v| v.isle.notes = true),
+    ("upd_closed", 11.0, |_, v| v.isle.notes = false),
     ("home", 6.0, |_, v| v.page = Page::Home),
     ("home2", 1.5, |_, v| scroll(v, "home", 900.0)),
     ("home3", 1.5, |_, v| scroll(v, "home", 99999.0)),

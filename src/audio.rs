@@ -437,7 +437,8 @@ fn open_decoder(blob: &Arc<Blob>) -> anyhow::Result<Decoder<std::io::BufReader<c
     };
     let ext = blob.path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     b = b.with_hint(if ext == "part" { "m4a" } else { &ext });
-    b.build().map_err(|e| anyhow::anyhow!("This file cannot be played ({e})"))
+    // rodio words every read problem as "an IO error"; a broken download says what happened.
+    b.build().map_err(|e| anyhow::anyhow!(blob.failed().unwrap_or_else(|| format!("This file cannot be played ({e})"))))
 }
 
 fn bail_broken(blob: &Blob) -> anyhow::Result<()> {
