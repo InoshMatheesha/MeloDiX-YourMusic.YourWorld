@@ -440,6 +440,10 @@ fn open_decoder(blob: &Arc<Blob>) -> anyhow::Result<Decoder<std::io::BufReader<c
     b.build().map_err(|e| anyhow::anyhow!("This file cannot be played ({e})"))
 }
 
+fn bail_broken(blob: &Blob) -> anyhow::Result<()> {
+    Err(anyhow::anyhow!(blob.failed().unwrap_or_else(|| "The stream stopped sending data".into())))
+}
+
 fn decode(blob: Arc<Blob>, ctl: &Ctl, sh: &Shared, tx: &Sender<Chunk>, from: f64) -> anyhow::Result<()> {
     let mut whole = blob.whole_len().is_some();
     let mut dec = open_decoder(&blob)?;
@@ -501,6 +505,11 @@ fn decode(blob: Arc<Blob>, ctl: &Ctl, sh: &Shared, tx: &Sender<Chunk>, from: f64
             raw.push(r);
         }
         let frames = raw.len() / 2;
+        // The decoder stops quietly when its reader fails; a stream that broke
+        // halfway must not pass for a song that ended (that skipped songs).
+        if frames == 0 && !blob.all_here() {
+            bail_broken(&blob)?;
+        }
         let speed = f32::from_bits(sh.speed.load(Relaxed)) as f64;
         let pitch = f32::from_bits(sh.pitch.load(Relaxed)) as f64;
         let rate = sh.rate.load(Relaxed) as f64;
@@ -560,6 +569,57 @@ mod tests {
             let peak = e.samples(2048).iter().fold(0f32, |m, x| m.max(x.abs()));
             assert!((60.0..70.0).contains(&e.position()) && peak > 0.0);
         }
+    }
+
+    // A download that breaks off halfway is a failure, not the end of the song:
+    // MELODIX_TEST_FILE=<an m4a> cargo test broken_stream -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn broken_stream_is_a_failure() {
+        let p = std::path::PathBuf::from(std::env::var("MELODIX_TEST_FILE").unwrap());
+        let n = std::fs::metadata(&p).unwrap().len();
+        let run = |blob: Arc<Blob>| {
+            let (ctl, sh) = (Ctl::default(), Shared { rate: 48000.into(), speed: 1f32.to_bits().into(), pitch: 1f32.to_bits().into(), ..Default::default() });
+            let (tx, rx) = bounded::<Chunk>(4);
+            let eat = std::thread::spawn(move || {
+                let mut secs = 0.0;
+                while let Ok(c) = rx.recv_timeout(Duration::from_secs(5)) {
+                    secs = c.at;
+                    if c.end {
+                        break;
+                    }
+                }
+                secs
+            });
+            let r = decode(blob, &ctl, &sh, &tx, 0.0);
+            drop(tx);
+            (r, eat.join().unwrap())
+        };
+        let b = Blob::on_its_way(p.clone(), 262144, n);
+        let c = b.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            c.break_off("The stream link stopped early");
+        });
+        let (r, secs) = run(b);
+        println!("broken: {:?} after {secs:.1} s", r.as_ref().err().map(|e| e.to_string()));
+        assert_eq!(r.unwrap_err().to_string(), "The stream link stopped early");
+        // A whole file still just ends: decode keeps waiting at the end, so it is stopped from outside.
+        let b = Blob::on_its_way(p, n, n);
+        let (ctl, sh) = (Arc::new(Ctl::default()), Arc::new(Shared { rate: 48000.into(), speed: 1f32.to_bits().into(), pitch: 1f32.to_bits().into(), ..Default::default() }));
+        let (tx, rx) = bounded::<Chunk>(4);
+        let c2 = ctl.clone();
+        let t = std::thread::spawn(move || decode(b, &c2, &sh, &tx, 0.0));
+        let mut ended = false;
+        while let Ok(c) = rx.recv_timeout(Duration::from_secs(10)) {
+            if c.end {
+                ended = true;
+                break;
+            }
+        }
+        ctl.stop.store(true, Relaxed);
+        assert!(ended && t.join().unwrap().is_ok());
+        println!("whole: ended normally");
     }
 
     // Plays a file silently through the whole chain: MELODIX_TEST_FILE=... cargo test engine -- --ignored --nocapture
