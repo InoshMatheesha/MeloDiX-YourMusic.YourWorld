@@ -1,7 +1,7 @@
 package io.github.inoshmatheesha.melodix.feature.wrapped.navigation
 
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
+import io.github.inoshmatheesha.melodix.core.ui.component.page
 import io.github.inoshmatheesha.melodix.feature.wrapped.WrappedRoute as WrappedPage
 import kotlinx.serialization.Serializable
 
@@ -10,5 +10,5 @@ import kotlinx.serialization.Serializable
 data object WrappedRoute
 
 fun NavGraphBuilder.wrappedScreen() {
-    composable<WrappedRoute> { WrappedPage() }
+    page<WrappedRoute> { WrappedPage() }
 }

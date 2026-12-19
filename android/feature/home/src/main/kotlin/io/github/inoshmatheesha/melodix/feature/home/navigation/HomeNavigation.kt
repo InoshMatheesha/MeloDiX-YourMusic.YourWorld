@@ -1,7 +1,7 @@
 package io.github.inoshmatheesha.melodix.feature.home.navigation
 
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
+import io.github.inoshmatheesha.melodix.core.ui.component.page
 import io.github.inoshmatheesha.melodix.feature.home.HomeScreen
 import io.github.inoshmatheesha.melodix.feature.home.radio.RadioScreen
 import kotlinx.serialization.Serializable
@@ -19,10 +19,10 @@ data object RadioRoute
  * @param onOpenRadio opens [RadioRoute].
  */
 fun NavGraphBuilder.homeScreen(onOpenLiked: () -> Unit, onOpenRadio: () -> Unit) {
-    composable<HomeRoute> { HomeScreen(onOpenLiked = onOpenLiked, onOpenRadio = onOpenRadio) }
+    page<HomeRoute> { HomeScreen(onOpenLiked = onOpenLiked, onOpenRadio = onOpenRadio) }
 }
 
 /** @param onBack leaves Radio. */
 fun NavGraphBuilder.radioScreen(onBack: () -> Unit) {
-    composable<RadioRoute> { RadioScreen(onBack = onBack) }
+    page<RadioRoute> { RadioScreen(onBack = onBack) }
 }

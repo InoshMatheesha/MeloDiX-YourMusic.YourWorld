@@ -21,4 +21,6 @@ dependencies {
     api(projects.core.model)
     implementation(libs.coil.compose)
     implementation(libs.androidx.core.ktx)
+    // The page() helper for registering pages.
+    implementation(libs.androidx.navigation.compose)
 }

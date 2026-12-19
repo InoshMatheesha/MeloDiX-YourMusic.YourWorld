@@ -85,14 +85,14 @@ class AppUpdates internal constructor(
     val announcement: StateFlow<AppRelease?> = _announcement.asStateFlow()
 
     /**
-     * At app start: looks for an update quietly, at most once a day, when the user
-     * allows it. Nothing is downloaded. A version not shown before is announced
+     * At app start and on coming back to it: looks for an update quietly, at most every
+     * 3 hours, when the user allows it. Nothing is downloaded. A version not shown before is announced
      * ([announcement]); Settings shows it too. Old downloads are cleared first.
      */
     fun checkIfDue() {
         scope.launch { removeOldDownloads() }
         if (!settings.settings.value.checkUpdates) return
-        if (now() - settings.lastUpdateCheck < DAY_MS) return
+        if (now() - settings.lastUpdateCheck < CHECK_EVERY_MS) return
         check(quiet = true)
     }
 
@@ -265,6 +265,8 @@ class AppUpdates internal constructor(
 
     private companion object {
         const val TAG = "MelodixUpdates"
-        const val DAY_MS = 24 * 60 * 60_000L
+        // Often enough that a version out today is found today (once a day missed releases
+        // made later the same day), rare enough to stay far below GitHub's request limit.
+        const val CHECK_EVERY_MS = 3 * 60 * 60_000L
     }
 }

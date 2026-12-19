@@ -87,7 +87,7 @@
     <string name="updates_failed_install">The update was not installed.</string>
     <string name="updates_try_again">Try again</string>
     <string name="updates_auto">Check automatically</string>
-    <string name="updates_auto_subtitle">Once a day, only GitHub is asked</string>
+    <string name="updates_auto_subtitle">Every few hours while you use Melodix, only GitHub is asked</string>
     <string name="updates_notify">Tell me when one is ready</string>
     <string name="updates_notify_subtitle">A notification, even when Melodix is closed</string>
 

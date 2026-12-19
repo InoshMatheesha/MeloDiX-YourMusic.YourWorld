@@ -6,7 +6,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -260,11 +259,11 @@ fun MelodixAppShell(
                     .hazeSource(hazeState)
                     .background(background)
                     .nestedScroll(collapse.connection),
-                // Every page is top-level in Melodix: a quick fade with a slight zoom.
-                enterTransition = { fadeIn(motion.effects()) + scaleIn(motion.gentle(), initialScale = 0.98f) },
-                exitTransition = { fadeOut(motion.effects()) },
-                popEnterTransition = { fadeIn(motion.effects()) + scaleIn(motion.gentle(), initialScale = 0.98f) },
-                popExitTransition = { fadeOut(motion.effects()) },
+                // iPhone-like: back slides the page away to the right (see PageTransitions.kt).
+                enterTransition = { pageEnter(motion) },
+                exitTransition = { pageExit(motion) },
+                popEnterTransition = { pagePopEnter(motion) },
+                popExitTransition = { pagePopExit(motion) },
             ) {
                 homeScreen(
                     onOpenLiked = { navController.navigateToPage(LikedRoute) },

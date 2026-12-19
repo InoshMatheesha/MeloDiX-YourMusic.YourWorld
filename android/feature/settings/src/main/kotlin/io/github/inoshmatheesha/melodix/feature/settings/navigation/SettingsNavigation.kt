@@ -1,7 +1,7 @@
 package io.github.inoshmatheesha.melodix.feature.settings.navigation
 
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
+import io.github.inoshmatheesha.melodix.core.ui.component.page
 import io.github.inoshmatheesha.melodix.feature.settings.importer.ImportPage
 import io.github.inoshmatheesha.melodix.feature.settings.update.UpdatesPage
 import kotlinx.serialization.Serializable
@@ -29,9 +29,9 @@ fun NavGraphBuilder.settingsScreen(
     onOpenImport: () -> Unit,
     onBack: () -> Unit,
 ) {
-    composable<SettingsRoute> {
+    page<SettingsRoute> {
         SettingsPage(versionName = versionName, onOpenUpdates = onOpenUpdates, onOpenImport = onOpenImport)
     }
-    composable<UpdatesRoute> { UpdatesPage(onBack = onBack) }
-    composable<ImportRoute> { ImportPage(onBack = onBack) }
+    page<UpdatesRoute> { UpdatesPage(onBack = onBack) }
+    page<ImportRoute> { ImportPage(onBack = onBack) }
 }

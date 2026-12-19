@@ -67,6 +67,9 @@ class MainActivity : ComponentActivity() {
     /** Where the launch screen's tile is, while the intro plays (null: no intro). */
     private var splashSpot by mutableStateOf<SplashSpot?>(null)
 
+    /** The start-up update check has run (it waits a few seconds after start). */
+    private var lookedForUpdates = false
+
     /** The launch screen's own view, kept until the intro's first frame covers it. */
     private var splashView: SplashScreenViewProvider? = null
 
@@ -110,6 +113,15 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) bringOverOldApp()
     }
 
+    /**
+     * Back in Melodix after leaving it open in the background: look again (if it's been
+     * 3 hours), so a version that came out meanwhile shows in the island on Home too.
+     */
+    override fun onRestart() {
+        super.onRestart()
+        if (lookedForUpdates) updates.get().checkIfDue()
+    }
+
     /** The update notification was tapped while Melodix was already open. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -149,11 +161,12 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Asks GitHub for a new version (at most once a day; the island shows one it finds),
+     * Asks GitHub for a new version (at most every 3 hours; the island shows one it finds),
      * plans the daily check that notifies while Melodix is closed, and takes away a
      * notification about a version that is installed now.
      */
     private fun lookForUpdates() {
+        lookedForUpdates = true
         val updates = updates.get()
         updates.checkIfDue()
         UpdateCheckWorker.schedule(this, on = settings.settings.value.checkUpdates)

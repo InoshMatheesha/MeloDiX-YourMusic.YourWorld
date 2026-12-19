@@ -1,7 +1,7 @@
 package io.github.inoshmatheesha.melodix.feature.library.navigation
 
 import androidx.navigation.NavGraphBuilder
-import androidx.navigation.compose.composable
+import io.github.inoshmatheesha.melodix.core.ui.component.page
 import io.github.inoshmatheesha.melodix.feature.library.AlbumsScreen
 import io.github.inoshmatheesha.melodix.feature.library.ArtistsScreen
 import io.github.inoshmatheesha.melodix.feature.library.DownloadsScreen
@@ -31,12 +31,12 @@ import kotlinx.serialization.Serializable
  * @param onBack leaves a playlist's page.
  */
 fun NavGraphBuilder.libraryPages(onOpenPlaylist: (Long) -> Unit, onBack: () -> Unit) {
-    composable<LikedRoute> { LikedScreen() }
-    composable<PlaylistsRoute> { PlaylistsScreen(onOpen = onOpenPlaylist) }
-    composable<PlaylistRoute> { PlaylistScreen(onBack = onBack) }
-    composable<LocalFilesRoute> { LocalFilesScreen() }
-    composable<DownloadsRoute> { DownloadsScreen() }
-    composable<AlbumsRoute> { AlbumsScreen() }
-    composable<HistoryRoute> { HistoryScreen() }
-    composable<ArtistsRoute> { ArtistsScreen() }
+    page<LikedRoute> { LikedScreen() }
+    page<PlaylistsRoute> { PlaylistsScreen(onOpen = onOpenPlaylist) }
+    page<PlaylistRoute> { PlaylistScreen(onBack = onBack) }
+    page<LocalFilesRoute> { LocalFilesScreen() }
+    page<DownloadsRoute> { DownloadsScreen() }
+    page<AlbumsRoute> { AlbumsScreen() }
+    page<HistoryRoute> { HistoryScreen() }
+    page<ArtistsRoute> { ArtistsScreen() }
 }
