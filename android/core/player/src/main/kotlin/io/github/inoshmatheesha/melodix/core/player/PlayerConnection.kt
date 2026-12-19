@@ -14,6 +14,7 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.inoshmatheesha.melodix.core.model.PlaybackPrefs
+import io.github.inoshmatheesha.melodix.core.model.StationFeed
 import io.github.inoshmatheesha.melodix.core.model.Track
 import io.github.inoshmatheesha.melodix.core.model.isLocal
 import io.github.inoshmatheesha.melodix.core.sources.StreamResolver
@@ -53,6 +54,7 @@ class PlayerConnection @Inject constructor(
     private val resolver: dagger.Lazy<StreamResolver>,
     private val autoplaySetting: AutoplaySetting,
     private val prefs: dagger.Lazy<PlaybackPrefs>,
+    private val stations: dagger.Lazy<StationFeed>,
 ) {
     /** Whether similar songs play on when the queue runs out. */
     val autoplay: StateFlow<Boolean> = autoplaySetting.enabled
@@ -106,6 +108,8 @@ class PlayerConnection @Inject constructor(
         if (tracks.isEmpty()) return
         val start = startIndex.coerceIn(tracks.indices)
         tappedAt = SystemClock.elapsedRealtime()
+        // A new queue leaves the radio station (Radio puts a station back on air right after playing its songs).
+        stations.get().offAir()
         // Start fetching the link right away, while the queue travels to the service.
         prefetch(tracks[start])
         // Show the song at once; the real state follows from the player.

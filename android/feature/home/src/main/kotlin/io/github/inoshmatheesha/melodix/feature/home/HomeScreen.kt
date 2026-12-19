@@ -56,10 +56,13 @@ import io.github.inoshmatheesha.melodix.core.ui.theme.LocalTopChromePadding
 @Composable
 internal fun HomeScreen(
     onOpenLiked: () -> Unit,
+    onOpenRadio: () -> Unit,
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val loaded by viewModel.feed.collectAsStateWithLifecycle()
     val opening by viewModel.opening.collectAsStateWithLifecycle()
+    val onAir by viewModel.onAir.collectAsStateWithLifecycle()
+    val onAirLive by viewModel.onAirLive.collectAsStateWithLifecycle()
     // Before the database answers (a moment), everything is "being fetched".
     val feed = loaded ?: HomeFeed(refreshing = true)
     // Home is usable once the saved rows are on screen (fresh ones may still be loading
@@ -83,7 +86,7 @@ internal fun HomeScreen(
             contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding + 16.dp),
         ) {
             item(key = "greeting", contentType = "greeting") {
-                GreetingHeader(listState = listState)
+                GreetingHeader(listState = listState, onAir = onAir, live = onAirLive, onRadio = onOpenRadio)
             }
             item(key = "forYouTitle", contentType = "header") {
                 SectionHeader(

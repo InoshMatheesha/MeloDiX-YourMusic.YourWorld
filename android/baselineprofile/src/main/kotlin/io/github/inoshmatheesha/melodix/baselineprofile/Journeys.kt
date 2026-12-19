@@ -63,6 +63,25 @@ fun MacrobenchmarkScope.scrollHome() {
     scrollScreen("screen_home", times = 2)
 }
 
+/**
+ * Radio: opened from the On-air button next to the greeting, the dial dragged across
+ * the band (letting go tunes to the station there), the station rows flung through,
+ * then back to Home.
+ */
+fun MacrobenchmarkScope.radio() {
+    waitForHome()
+    device.findObject(By.res("screen_home"))?.scroll(Direction.UP, 1f)
+    open("home_radio", "screen_radio")
+    device.findObject(By.res("radio_dial"))?.let { dial ->
+        val b = dial.visibleBounds
+        device.swipe(b.left + b.width() / 6, b.centerY(), b.right - b.width() / 6, b.centerY(), 40)
+        device.waitForIdle()
+    }
+    scrollScreen("screen_radio")
+    device.pressBack()
+    waitForHome()
+}
+
 /** The bottom tabs, one after another, then back to Home. */
 fun MacrobenchmarkScope.switchTabs() {
     for (tab in listOf("playlists", "queue", "wrapped")) {
@@ -164,6 +183,7 @@ fun MacrobenchmarkScope.settings() {
 /** Everything people do most: the Baseline Profile records the code these touch. */
 fun MacrobenchmarkScope.mainJourney() {
     scrollHome()
+    radio()
     switchTabs()
     nowPlaying()
     dragQueue()

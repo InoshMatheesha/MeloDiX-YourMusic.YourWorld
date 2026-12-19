@@ -30,4 +30,31 @@
     <!-- Shown next to For you until there is enough listening for Daily Mixes. -->
     <string name="home_mixes_soon">Daily Mixes</string>
     <string name="home_mixes_soon_subtitle">Made as you listen</string>
+
+    <!-- Radio (the On-air button next to the greeting opens it). -->
+    <string name="radio_title">Radio</string>
+    <string name="radio_open">Open Radio</string>
+    <string name="radio_open_on_air">Open Radio, %1$s is on air</string>
+    <string name="radio_on_air">On air</string>
+    <string name="radio_off_air">Off air</string>
+    <string name="radio_fm">FM</string>
+    <string name="radio_tuning">Tuning in…</string>
+    <string name="radio_pick">Drag the dial or pick a station</string>
+    <string name="radio_play">Play %1$s</string>
+    <string name="radio_stop">Turn off the radio</string>
+    <string name="radio_failed">Couldn’t tune in. Check your connection and try again.</string>
+    <string name="radio_dial">Radio dial, %1$s FM, %2$s</string>
+    <string name="radio_now">Now on %1$s</string>
+    <string name="radio_familiar">Familiar</string>
+    <string name="radio_balanced">Balanced</string>
+    <string name="radio_discover">Discover</string>
+    <string name="radio_more_like">More like this</string>
+    <string name="radio_less">Not this artist</string>
+    <string name="radio_steering">Tuning toward %1$s</string>
+    <string name="radio_already">This song already steers the station</string>
+    <string name="radio_less_done">Less of %1$s on this station</string>
+    <string name="radio_made_for_you">Made for you</string>
+    <string name="radio_moods">Moods</string>
+    <string name="radio_artists">Your artists</string>
+    <string name="radio_recent">Recently tuned</string>
 </resources>

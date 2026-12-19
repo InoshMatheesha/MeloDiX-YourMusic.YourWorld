@@ -402,7 +402,7 @@ internal fun NowPlayingScreen(
                         style = MaterialTheme.typography.headlineSmall,
                         maxLines = 1,
                         modifier = Modifier
-                            .fadingMarquee()
+                            .fadingMarquee(moving = state.isPlaying)
                             .testTag("now_playing_title"),
                     )
                     Text(
@@ -412,7 +412,7 @@ internal fun NowPlayingScreen(
                         maxLines = 1,
                         modifier = Modifier
                             .padding(top = 4.dp)
-                            .fadingMarquee(),
+                            .fadingMarquee(moving = state.isPlaying),
                     )
                 }
                 // Beside the title in the queue: the heart and the song menu.

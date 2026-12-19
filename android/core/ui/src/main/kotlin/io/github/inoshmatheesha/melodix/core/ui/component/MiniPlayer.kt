@@ -125,7 +125,7 @@ fun MiniPlayer(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
-                    modifier = Modifier.fadingMarquee(edge = 8.dp),
+                    modifier = Modifier.fadingMarquee(edge = 8.dp, moving = isPlaying),
                 )
                 // In the slim row only the title is left: the artist line fades and folds away.
                 Text(

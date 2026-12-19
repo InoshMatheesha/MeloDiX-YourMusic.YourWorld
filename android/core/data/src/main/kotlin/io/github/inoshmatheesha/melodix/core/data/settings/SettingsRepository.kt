@@ -57,6 +57,8 @@ class SettingsRepository internal constructor(
 
     override fun crossfadeMs(): Long = _settings.value.crossfadeSeconds * 1000L
 
+    override fun songOnly(): Boolean = _settings.value.songOnly
+
     /** True while data saver should hold back extra downloads (lyrics prefetch, ...). */
     override fun savingData(): Boolean = _settings.value.dataSaver && onMobileData()
 
@@ -102,6 +104,7 @@ class SettingsRepository internal constructor(
                 audioQuality = enumOr(prefs.getString("audio_quality", null), d.audioQuality),
                 dataSaver = prefs.getBoolean("data_saver", d.dataSaver),
                 crossfadeSeconds = prefs.getInt("crossfade_s", d.crossfadeSeconds),
+                songOnly = prefs.getBoolean("song_only", d.songOnly),
                 showLyrics = prefs.getBoolean("show_lyrics", d.showLyrics),
                 bassPulse = prefs.getBoolean("bass_pulse", d.bassPulse),
                 pulseStrength = prefs.getFloat("pulse_strength", d.pulseStrength),
@@ -116,6 +119,7 @@ class SettingsRepository internal constructor(
             putString("audio_quality", s.audioQuality.name)
             putBoolean("data_saver", s.dataSaver)
             putInt("crossfade_s", s.crossfadeSeconds)
+            putBoolean("song_only", s.songOnly)
             putBoolean("show_lyrics", s.showLyrics)
             putBoolean("bass_pulse", s.bassPulse)
             putFloat("pulse_strength", s.pulseStrength)

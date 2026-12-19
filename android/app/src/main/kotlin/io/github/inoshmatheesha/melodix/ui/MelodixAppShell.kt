@@ -77,7 +77,9 @@ import io.github.inoshmatheesha.melodix.core.ui.theme.LocalTopChromeCollapse
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixChrome
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
 import io.github.inoshmatheesha.melodix.feature.home.navigation.HomeRoute
+import io.github.inoshmatheesha.melodix.feature.home.navigation.RadioRoute
 import io.github.inoshmatheesha.melodix.feature.home.navigation.homeScreen
+import io.github.inoshmatheesha.melodix.feature.home.navigation.radioScreen
 import io.github.inoshmatheesha.melodix.feature.library.navigation.LikedRoute
 import io.github.inoshmatheesha.melodix.feature.library.navigation.PlaylistRoute
 import io.github.inoshmatheesha.melodix.feature.library.navigation.libraryPages
@@ -149,6 +151,8 @@ fun MelodixAppShell(
     // and the Updates and Import pages count as Settings.
     val currentPage = when {
         destination?.hasRoute(PlaylistRoute::class) == true -> MelodixPage.Playlists
+        // Radio opens from Home, so Home stays lit in the tab bar.
+        destination?.hasRoute(RadioRoute::class) == true -> MelodixPage.Home
         destination?.hasRoute(UpdatesRoute::class) == true || destination?.hasRoute(ImportRoute::class) == true -> MelodixPage.Settings
         else -> MelodixPage.entries.firstOrNull { destination?.hasRoute(it.routeClass) == true }
     }
@@ -262,7 +266,11 @@ fun MelodixAppShell(
                 popEnterTransition = { fadeIn(motion.effects()) + scaleIn(motion.gentle(), initialScale = 0.98f) },
                 popExitTransition = { fadeOut(motion.effects()) },
             ) {
-                homeScreen(onOpenLiked = { navController.navigateToPage(LikedRoute) })
+                homeScreen(
+                    onOpenLiked = { navController.navigateToPage(LikedRoute) },
+                    onOpenRadio = { navController.navigate(RadioRoute) { launchSingleTop = true } },
+                )
+                radioScreen(onBack = { navController.popBackStack() })
                 searchScreen()
                 libraryPages(
                     onOpenPlaylist = { navController.navigate(PlaylistRoute(it)) },

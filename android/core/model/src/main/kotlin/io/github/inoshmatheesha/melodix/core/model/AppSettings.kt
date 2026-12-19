@@ -19,6 +19,7 @@ enum class Accent(val hue: Float) {
  * @property audioQuality the streaming quality.
  * @property dataSaver on mobile data: stream the smallest audio and skip extra downloads.
  * @property crossfadeSeconds how long one song fades into the next; 0 = off.
+ * @property songOnly skip story intros, skits and talking in music videos.
  * @property showLyrics lyrics under the controls in Now Playing; off = a bigger cover.
  * @property bassPulse the Now Playing cover pulses with the bass.
  * @property pulseStrength how strongly it pulses, 0..1.
@@ -31,6 +32,7 @@ data class AppSettings(
     val audioQuality: AudioQuality = AudioQuality.High,
     val dataSaver: Boolean = false,
     val crossfadeSeconds: Int = 6,
+    val songOnly: Boolean = true,
     val showLyrics: Boolean = true,
     val bassPulse: Boolean = true,
     val pulseStrength: Float = 0.6f,
@@ -50,6 +52,9 @@ interface PlaybackPrefs {
 
     /** How long songs overlap at a change, in ms; 0 = no crossfade. */
     fun crossfadeMs(): Long
+
+    /** Skip the talking in music videos, so only the song is heard. */
+    fun songOnly(): Boolean = true
 
     /** True while data saver should hold back extra downloads (getting songs ready before a tap, ...). */
     fun savingData(): Boolean = false

@@ -8,6 +8,8 @@ import io.github.inoshmatheesha.melodix.core.data.home.HomeFeed
 import io.github.inoshmatheesha.melodix.core.data.home.HomeRepository
 import io.github.inoshmatheesha.melodix.core.data.home.HomeRules
 import io.github.inoshmatheesha.melodix.core.data.home.Mix
+import io.github.inoshmatheesha.melodix.core.data.radio.RadioStations
+import io.github.inoshmatheesha.melodix.core.data.radio.Station
 import io.github.inoshmatheesha.melodix.core.data.search.CollectionRepository
 import io.github.inoshmatheesha.melodix.core.model.Collection
 import io.github.inoshmatheesha.melodix.core.model.Track
@@ -17,6 +19,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -26,10 +30,19 @@ class HomeViewModel @Inject constructor(
     private val home: HomeRepository,
     private val collections: CollectionRepository,
     private val player: PlayerConnection,
+    radio: RadioStations,
 ) : ViewModel() {
 
     /** Null only for the first moment, while the saved rows are read from the database. */
     val feed: StateFlow<HomeFeed?> = home.feed.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The radio station playing now (the On-air button glows), or null. */
+    val onAir: StateFlow<Station?> = radio.onAir
+
+    /** On air and heard right now: the on-air lights only move then. */
+    val onAirLive: StateFlow<Boolean> = combine(radio.onAir, player.state) { st, p -> st != null && p.isPlaying }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     private val _opening = MutableStateFlow<String?>(null)
 

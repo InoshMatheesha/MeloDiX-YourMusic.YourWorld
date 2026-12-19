@@ -27,6 +27,8 @@ import io.github.inoshmatheesha.melodix.core.data.db.PlayDao
 import io.github.inoshmatheesha.melodix.core.data.db.ShelfDao
 import io.github.inoshmatheesha.melodix.core.model.PlayLog
 import io.github.inoshmatheesha.melodix.core.model.PlaybackPrefs
+import io.github.inoshmatheesha.melodix.core.model.StationFeed
+import io.github.inoshmatheesha.melodix.core.data.radio.RadioStations
 import io.github.inoshmatheesha.melodix.core.data.settings.SettingsRepository
 import javax.inject.Singleton
 
@@ -87,4 +89,8 @@ interface DataBindings {
     /** The player reads the streaming quality and the crossfade from the settings. */
     @Binds
     fun playbackPrefs(settings: SettingsRepository): PlaybackPrefs
+
+    /** A radio station on air picks the songs that keep the queue going. */
+    @Binds
+    fun stationFeed(radio: RadioStations): StationFeed
 }

@@ -20,12 +20,16 @@ import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
  * short pause at the start of each round and soft fades on both edges. A title that
  * fits stands still. With reduce motion on it does not scroll (the end is cut).
  *
+ * Pass [moving] = false while music is paused: the title then rests at its start, so
+ * nothing redraws (an endless scroll kept every screen drawing 60 frames a second).
+ *
  * Put it on a single-line Text: `Text(title, maxLines = 1, modifier = Modifier.fadingMarquee())`.
  *
  * @param edge how wide the soft fade on each side is.
+ * @param moving whether it scrolls (true while music plays).
  */
 @Composable
-fun Modifier.fadingMarquee(edge: Dp = 16.dp): Modifier {
+fun Modifier.fadingMarquee(edge: Dp = 16.dp, moving: Boolean = true): Modifier {
     if (MelodixTheme.motion.reduced) return this
     return this
         // Draw into its own layer, so the edges can be faded out of it.
@@ -46,7 +50,7 @@ fun Modifier.fadingMarquee(edge: Dp = 16.dp): Modifier {
             )
         }
         .basicMarquee(
-            iterations = Int.MAX_VALUE,
+            iterations = if (moving) Int.MAX_VALUE else 0,
             animationMode = MarqueeAnimationMode.Immediately,
             initialDelayMillis = 1_500,
             // The pause at the start of every round.

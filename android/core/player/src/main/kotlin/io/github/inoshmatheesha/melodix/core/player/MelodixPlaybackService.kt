@@ -31,9 +31,11 @@ import io.github.inoshmatheesha.melodix.core.model.LOCAL_PREFIX
 import io.github.inoshmatheesha.melodix.core.model.OfflineAudio
 import io.github.inoshmatheesha.melodix.core.model.PlayLog
 import io.github.inoshmatheesha.melodix.core.model.PlaybackPrefs
+import io.github.inoshmatheesha.melodix.core.model.StationFeed
 import io.github.inoshmatheesha.melodix.core.sources.MusicSources
 import io.github.inoshmatheesha.melodix.core.sources.NoPlayableStreamException
 import io.github.inoshmatheesha.melodix.core.sources.StreamResolver
+import io.github.inoshmatheesha.melodix.core.sources.skip.NonMusicParts
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -74,6 +76,10 @@ class MelodixPlaybackService : MediaSessionService() {
 
     @Inject lateinit var prefs: PlaybackPrefs
 
+    @Inject lateinit var nonMusicParts: NonMusicParts
+
+    @Inject lateinit var stations: StationFeed
+
     private var session: MediaSession? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var autoplayJob: Job? = null
@@ -84,6 +90,7 @@ class MelodixPlaybackService : MediaSessionService() {
     private var timeReport: Job? = null
     private var refreshedLinkFor: String? = null
     private var crossfader: Crossfader? = null
+    private var songOnly: SongOnly? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -101,15 +108,25 @@ class MelodixPlaybackService : MediaSessionService() {
                     .build(),
             )
             .build()
+        // Song only: talking in music videos is skipped, and the crossfade ends where the music does.
+        val talkSkipper = SongOnly(player, prefs, scope, nonMusicParts)
+        songOnly = talkSkipper
         // The crossfade's second player only plays the old song's last seconds. It
         // shares the main player's audio focus (it never asks for its own).
-        crossfader = Crossfader(player, prefs, scope) {
-            ExoPlayer.Builder(this)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
-                .setAudioAttributes(music, /* handleAudioFocus = */ false)
-                .setWakeMode(C.WAKE_MODE_NETWORK)
-                .build()
-        }
+        crossfader = Crossfader(
+            main = player,
+            prefs = prefs,
+            scope = scope,
+            makeTail = {
+                ExoPlayer.Builder(this)
+                    .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
+                    .setAudioAttributes(music, /* handleAudioFocus = */ false)
+                    .setWakeMode(C.WAKE_MODE_NETWORK)
+                    .build()
+            },
+            startOf = talkSkipper::startOf,
+            endOf = talkSkipper::endOf,
+        )
         val events = PlayerEvents(player)
         player.addListener(events)
         // The speaker buffer's size: the bass meter looks back by that much (see BassMeter).
@@ -154,6 +171,7 @@ class MelodixPlaybackService : MediaSessionService() {
     override fun onDestroy() {
         reportTime()
         crossfader?.release()
+        songOnly?.release()
         scope.cancel()
         session?.run {
             player.release()
@@ -302,36 +320,48 @@ class MelodixPlaybackService : MediaSessionService() {
             }
         }
 
-        /** Time left in the current song, 0 once it ended, or -1 when its length is not known yet. */
-        private fun songLeftMs(): Long = when {
-            player.playbackState == Player.STATE_ENDED -> 0
-            player.duration == C.TIME_UNSET -> -1
-            else -> (player.duration - player.currentPosition).coerceAtLeast(0)
+        /**
+         * Music left in the current song (talking at the end does not count), 0 once it
+         * ended, or -1 when its length is not known yet.
+         */
+        private fun songLeftMs(): Long {
+            val id = player.currentMediaItem?.mediaId
+            return when {
+                player.playbackState == Player.STATE_ENDED -> 0
+                player.duration == C.TIME_UNSET || id == null -> -1
+                else -> {
+                    val end = songOnly?.endOf(id, player.duration) ?: player.duration
+                    (end - player.currentPosition).coerceAtLeast(0)
+                }
+            }
         }
 
         private fun autoplay() {
             val seed = player.currentMediaItem?.mediaId ?: return
+            // A radio station on air picks the songs itself, even with autoplay off.
+            val radio = stations.onAir()
             // Switched off in the queue, or the queue repeats: nothing to add.
-            if (!autoplaySetting.enabled.value || player.repeatMode != Player.REPEAT_MODE_OFF) return
+            if ((!radio && !autoplaySetting.enabled.value) || player.repeatMode != Player.REPEAT_MODE_OFF) return
             // One run at a time, and a seed that gave nothing is not asked again and again.
             if (autoplayJob?.isActive == true || seed == autoplayFailedFor) return
             autoplayJob = scope.launch {
+                val queue = (0 until player.mediaItemCount).map { MediaItems.toTrack(player.getMediaItemAt(it)) }
                 val related = try {
-                    sources.forItem(seed).related(seed)
+                    if (radio) stations.nextSongs(queue) else sources.forItem(seed).related(seed)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w(TAG, "Autoplay failed for $seed", e)
                     emptyList()
                 }
-                val queue = (0 until player.mediaItemCount).map { MediaItems.toTrack(player.getMediaItemAt(it)) }
                 val additions = QueueRules.autoplayAdditions(queue, related)
                 if (additions.isEmpty()) {
                     autoplayFailedFor = seed
                     return@launch
                 }
                 val ended = player.playbackState == Player.STATE_ENDED
-                player.addMediaItems(additions.map { MediaItems.fromTrack(it, autoplay = true) })
+                // A station's songs belong to it, not to autoplay (the queue shows them as yours).
+                player.addMediaItems(additions.map { MediaItems.fromTrack(it, autoplay = !radio) })
                 if (ended) {
                     player.seekToNextMediaItem()
                     player.play()

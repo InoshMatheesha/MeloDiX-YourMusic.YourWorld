@@ -34,6 +34,10 @@ internal class Crossfader(
     private val scope: CoroutineScope,
     /** Makes a player for the tail: same sources, no audio focus of its own. */
     private val makeTail: () -> ExoPlayer,
+    /** Where a song's music starts (after a talking intro, see [SongOnly]). */
+    private val startOf: (mediaId: String) -> Long = { 0L },
+    /** Where the current song's music ends (before talking at the end, see [SongOnly]). */
+    private val endOf: (mediaId: String, durationMs: Long) -> Long = { _, durationMs -> durationMs },
 ) {
     private var tail: ExoPlayer? = null
     /** The song the tail was opened for. */
@@ -95,7 +99,8 @@ internal class Crossfader(
     private fun tick() {
         if (fading) return stepFade()
         val id = main.currentMediaItem?.mediaId ?: return dropTail()
-        val duration = main.duration.takeIf { it != C.TIME_UNSET } ?: return
+        // The song's end is where its music ends: talking after it is not faded, it is left out.
+        val duration = main.duration.takeIf { it != C.TIME_UNSET }?.let { endOf(id, it) } ?: return
         val fade = CrossfadeRules.fadeMsFor(prefs.crossfadeMs(), duration)
         val canFade = fade > 0 &&
             main.repeatMode != Player.REPEAT_MODE_ONE &&
@@ -135,9 +140,10 @@ internal class Crossfader(
         if (drift !in -MAX_DRIFT_MS..MAX_DRIFT_MS) t.seekTo(main.currentPosition)
         t.volume = 1f
         t.play()
-        // ...and the main player moves on, starting silent.
+        // ...and the main player moves on, starting silent (after the next song's intro, if it talks).
         main.volume = 0f
-        main.seekToNextMediaItem()
+        val next = main.nextMediaItemIndex
+        main.seekTo(next, startOf(main.getMediaItemAt(next).mediaId))
         fading = true
         fadeMs = fade
         fadeStartedAt = SystemClock.elapsedRealtime()

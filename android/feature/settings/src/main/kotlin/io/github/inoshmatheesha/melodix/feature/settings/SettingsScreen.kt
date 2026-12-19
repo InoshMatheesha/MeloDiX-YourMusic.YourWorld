@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DataSaverOn
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RadioButtonChecked
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -231,6 +232,15 @@ internal fun SettingsScreen(
                         tag = "settings_crossfade",
                     )
                 }
+                GroupDivider()
+                SwitchRow(
+                    title = stringResource(R.string.settings_song_only),
+                    subtitle = stringResource(R.string.settings_song_only_subtitle),
+                    icon = Icons.Rounded.MusicNote,
+                    checked = settings.songOnly,
+                    onCheckedChange = { on -> onChange { it.copy(songOnly = on) } },
+                    tag = "settings_song_only",
+                )
             }
         }
 
