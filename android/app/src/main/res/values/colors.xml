@@ -2,6 +2,6 @@
 <resources>
     <!-- Same as the Compose background, so there is no flash between splash and app. -->
     <color name="melodix_bg">#FF121214</color>
-    <!-- The logo tile's blue, behind the splash icon. -->
+    <!-- The logo tile's blue. -->
     <color name="melodix_logo">#FF2161B8</color>
 </resources>

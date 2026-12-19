@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The launch screen's icon: a rounded tile in the launcher gradient with the white "M".
+    The tile sits inside the middle circle (diameter 72 of 108), so it looks the same
+    whether or not the phone cuts the splash icon into a circle. Its corners are 28% of
+    its side, like MelodixLogo. SplashIntro draws this same drawable in the app.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The tile: 48 wide (30 to 78), corner radius 13.5. -->
+    <path android:pathData="M43.5,30H64.5A13.5,13.5 0,0 1,78 43.5V64.5A13.5,13.5 0,0 1,64.5 78H43.5A13.5,13.5 0,0 1,30 64.5V43.5A13.5,13.5 0,0 1,43.5 30Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="30"
+                android:startY="78"
+                android:endX="78"
+                android:endY="30">
+                <item android:offset="0" android:color="#FF2F9BFF" />
+                <item android:offset="0.5" android:color="#FF2161B8" />
+                <item android:offset="1" android:color="#FF16215A" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Gloss: a soft white light over the top half. -->
+    <path android:pathData="M43.5,30H64.5A13.5,13.5 0,0 1,78 43.5V64.5A13.5,13.5 0,0 1,64.5 78H43.5A13.5,13.5 0,0 1,30 64.5V43.5A13.5,13.5 0,0 1,43.5 30Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="54"
+                android:startY="30"
+                android:endX="54"
+                android:endY="58">
+                <item android:offset="0" android:color="#2EFFFFFF" />
+                <item android:offset="1" android:color="#00FFFFFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- The "M" with its sound bars (1024 grid, see ic_launcher_foreground), 72% of the tile wide. -->
+    <group
+        android:scaleX="0.0454"
+        android:scaleY="0.0454"
+        android:translateX="30.755"
+        android:translateY="31.03">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M132,400h44v200h-44z M200,330h44v340h-44z M780,330h44v340h-44z M848,400h44v200h-44z M254,688L254,324L346,324L512,443L678,324L770,324L770,688L678,688L678,488L512,607L346,488L346,688Z" />
+    </group>
+</vector>

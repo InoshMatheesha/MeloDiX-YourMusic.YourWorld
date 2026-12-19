@@ -10,6 +10,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.splashscreen.SplashScreenViewProvider
+import androidx.compose.foundation.layout.Box
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.inoshmatheesha.melodix.core.data.library.LikedSongs
 import io.github.inoshmatheesha.melodix.core.player.PlayerConnection
@@ -35,6 +37,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import io.github.inoshmatheesha.melodix.ui.MelodixAppShell
+import io.github.inoshmatheesha.melodix.ui.SplashIntro
+import io.github.inoshmatheesha.melodix.ui.SplashSpot
 import javax.inject.Inject
 
 /** The only activity. Draws edge-to-edge; the whole UI is Compose. */
@@ -60,8 +64,16 @@ class MainActivity : ComponentActivity() {
     /** Goes up by one each time the Updates page should open (the update notification was tapped). */
     private var openUpdates by mutableIntStateOf(0)
 
+    /** Where the launch screen's tile is, while the intro plays (null: no intro). */
+    private var splashSpot by mutableStateOf<SplashSpot?>(null)
+
+    /** The launch screen's own view, kept until the intro's first frame covers it. */
+    private var splashView: SplashScreenViewProvider? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
+        // A cold start ends with the intro (not after turning the phone: nothing to hand over).
+        if (savedInstanceState == null) splash.setOnExitAnimationListener(::startIntro)
         // Dark-only app: light icons on transparent system bars.
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -74,14 +86,19 @@ class MainActivity : ComponentActivity() {
                 reduceMotion = prefs.reduceMotion || rememberSystemReduceMotion(),
                 accentHue = accentHue(prefs),
             ) {
-                MelodixAppShell(
-                    versionName = BuildConfig.VERSION_NAME,
-                    player = player,
-                    liked = liked,
-                    updateToShow = updateToShow,
-                    onUpdateShown = { updates.get().announced(it) },
-                    openUpdates = openUpdates,
-                )
+                Box {
+                    MelodixAppShell(
+                        versionName = BuildConfig.VERSION_NAME,
+                        player = player,
+                        liked = liked,
+                        updateToShow = updateToShow,
+                        onUpdateShown = { updates.get().announced(it) },
+                        openUpdates = openUpdates,
+                    )
+                    splashSpot?.let { spot ->
+                        SplashIntro(spot, onShown = ::dropSplashView, onDone = { splashSpot = null })
+                    }
+                }
             }
         }
         // Connect to the player once the first frame is up (it shows the mini player if
@@ -98,6 +115,37 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == UpdateNotifier.ACTION_OPEN_UPDATES) openUpdates++
+    }
+
+    /**
+     * The launch screen is done: notes where its tile is, so [SplashIntro] carries on from
+     * exactly there. If the phone doesn't say, the launch screen just goes.
+     */
+    private fun startIntro(provider: SplashScreenViewProvider) {
+        val spot = runCatching {
+            val icon = provider.iconView
+            val at = IntArray(2).also(icon::getLocationInWindow)
+            // The icon view's centre is where the icon is, but not its size: Android draws an
+            // icon without a background on a 288 dp canvas, larger than the view says.
+            SplashSpot(
+                centerX = at[0] + icon.width * icon.scaleX / 2f,
+                centerY = at[1] + icon.height * icon.scaleY / 2f,
+                size = SPLASH_ICON_DP * resources.displayMetrics.density,
+            )
+        }.getOrNull()
+        if (spot == null || spot.size <= 0f) {
+            provider.remove()
+            return
+        }
+        splashView = provider
+        splashSpot = spot
+    }
+
+    /** The intro covers the launch screen now: fade its view out quickly and let it go. */
+    private fun dropSplashView() {
+        val provider = splashView ?: return
+        splashView = null
+        provider.view.animate().alpha(0f).setDuration(SPLASH_HANDOVER_MS).withEndAction { provider.remove() }.start()
     }
 
     /**
@@ -141,5 +189,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val CONNECT_DELAY_MS = 300L
         const val UPDATE_CHECK_DELAY_MS = 8_000L
+        const val SPLASH_HANDOVER_MS = 150L
+        const val SPLASH_ICON_DP = 288f
     }
 }

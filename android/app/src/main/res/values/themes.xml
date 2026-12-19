@@ -8,11 +8,12 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
-    <!-- Launch screen (Android 12 splash API, back-ported by core-splashscreen). -->
-    <style name="Theme.Melodix.Starting" parent="Theme.SplashScreen.IconBackground">
+    <!-- Launch screen (Android 12 splash API, back-ported by core-splashscreen).
+         No icon background: the rounded tile is part of splash_tile, so no phone can show
+         it as a sharp square. The app then plays SplashIntro from the same spot. -->
+    <style name="Theme.Melodix.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/melodix_bg</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
-        <item name="windowSplashScreenIconBackgroundColor">@color/melodix_logo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_tile</item>
         <item name="postSplashScreenTheme">@style/Theme.Melodix</item>
     </style>
 </resources>
