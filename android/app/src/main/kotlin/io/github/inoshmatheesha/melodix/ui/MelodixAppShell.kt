@@ -3,6 +3,7 @@ package io.github.inoshmatheesha.melodix.ui
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.MaterialTheme
@@ -228,6 +230,10 @@ fun MelodixAppShell(
     } + BottomBarItem(stringResource(R.string.tab_more), Icons.Rounded.MoreHoriz, Icons.Rounded.MoreHoriz, "tab_more")
 
     val motion = MelodixTheme.motion
+    val canGoBack = backStackEntry != null && navController.previousBackStackEntry != null
+    // With gesture navigation the left edge is Android's own back gesture: leave it to that.
+    val systemOwnsEdge = WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr) > 0
+    val backDispatcher = LocalOnBackPressedDispatcherOwner.current?.onBackPressedDispatcher
     val background = MaterialTheme.colorScheme.background
     // Song rows that stay on screen get their links ready (the player keeps this within limits).
     val songWarmUp = remember(player) { SongWarmUp(player::prefetchSeen) }
@@ -252,6 +258,11 @@ fun MelodixAppShell(
                 startDestination = HomeRoute,
                 modifier = Modifier
                     .fillMaxSize()
+                    // A finger from the left edge drags the page back (see BackSwipe.kt).
+                    .edgeSwipeBack(
+                        enabled = canGoBack && !systemOwnsEdge && !moreOpen && !nowPlayingOpen && menuRequest == null,
+                        dispatcher = backDispatcher,
+                    )
                     .padding(horizontal = sideGap)
                     // Everything drawn here is what the glass pill and bar blur. The page
                     // background must be part of it: then the blurred copy is solid and
@@ -259,11 +270,14 @@ fun MelodixAppShell(
                     .hazeSource(hazeState)
                     .background(background)
                     .nestedScroll(collapse.connection),
-                // iPhone-like: back slides the page away to the right (see PageTransitions.kt).
+                // iPhone-like: back slides the page away to the right, following a dragging finger
+                // (see PageTransitions.kt).
                 enterTransition = { pageEnter(motion) },
                 exitTransition = { pageExit(motion) },
                 popEnterTransition = { pagePopEnter(motion) },
                 popExitTransition = { pagePopExit(motion) },
+                predictivePopEnterTransition = { _ -> pagePredictivePopEnter(motion) },
+                predictivePopExitTransition = { _ -> pagePredictivePopExit(motion) },
             ) {
                 homeScreen(
                     onOpenLiked = { navController.navigateToPage(LikedRoute) },
