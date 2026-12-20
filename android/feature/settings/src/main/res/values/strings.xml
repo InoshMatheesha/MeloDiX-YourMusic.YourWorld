@@ -71,13 +71,9 @@
     <string name="updates_checking">Looking on GitHub…</string>
     <string name="updates_up_to_date">You have the newest version</string>
     <string name="updates_available">Melodix %1$s is here</string>
-    <string name="updates_whats_new">What\'s new</string>
-    <string name="updates_download">Download and install · %1$s</string>
-    <string name="updates_download_plain">Download and install</string>
     <string name="updates_downloading">Downloading… %1$d%%</string>
     <string name="updates_downloading_plain">Downloading…</string>
     <string name="updates_cancel">Cancel</string>
-    <string name="updates_install">Install</string>
     <string name="updates_ready">Downloaded and checked. Android will ask you to confirm; your music and settings stay.</string>
     <string name="updates_allow">Allow Melodix to install updates</string>
     <string name="updates_allow_text">Android needs your OK once before Melodix can install its own updates.</string>
@@ -86,6 +82,40 @@
     <string name="updates_failed_not_ours">That file is not a Melodix update signed by its author, so it was not installed.</string>
     <string name="updates_failed_install">The update was not installed.</string>
     <string name="updates_try_again">Try again</string>
+    <string name="updates_release_name">Melodix %1$s</string>
+    <string name="updates_released">Released %1$s</string>
+    <string name="updates_new_release">New release</string>
+    <string name="updates_released_line">%1$s · you have %2$s</string>
+    <string name="updates_highlights">Highlights</string>
+    <string name="updates_full_notes">Full release notes</string>
+    <string name="updates_update_now">Update now</string>
+    <string name="updates_update_now_size">Update now · %1$s</string>
+    <string name="updates_install_now">Install now</string>
+    <string name="updates_fallback_change">Bug fixes and improvements</string>
+    <string name="updates_tag_new">New</string>
+    <string name="updates_tag_improved">Improved</string>
+    <string name="updates_tag_faster">Faster</string>
+    <string name="updates_tag_fixed">Fixed</string>
+    <plurals name="updates_more">
+        <item quantity="one">+%1$d more in the full notes</item>
+        <item quantity="other">+%1$d more in the full notes</item>
+    </plurals>
+    <plurals name="updates_count_new">
+        <item quantity="one">%1$d new feature</item>
+        <item quantity="other">%1$d new features</item>
+    </plurals>
+    <plurals name="updates_count_fixed">
+        <item quantity="one">%1$d fix</item>
+        <item quantity="other">%1$d fixes</item>
+    </plurals>
+    <plurals name="updates_count_faster">
+        <item quantity="one">%1$d speed-up</item>
+        <item quantity="other">%1$d speed-ups</item>
+    </plurals>
+    <plurals name="updates_count_improved">
+        <item quantity="one">%1$d improvement</item>
+        <item quantity="other">%1$d improvements</item>
+    </plurals>
     <string name="updates_auto">Check automatically</string>
     <string name="updates_auto_subtitle">Every few hours while you use Melodix, only GitHub is asked</string>
     <string name="updates_notify">Tell me when one is ready</string>

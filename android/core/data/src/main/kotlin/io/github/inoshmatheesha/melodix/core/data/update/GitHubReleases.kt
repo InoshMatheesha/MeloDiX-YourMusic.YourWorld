@@ -20,6 +20,10 @@ data class AppRelease(
     val apkName: String,
     val sizeBytes: Long,
     val pageUrl: String,
+    /** The notes as a short list of changes, for the Updates page (see [ReleaseHighlights]). */
+    val changes: List<ReleaseChange> = emptyList(),
+    /** When it came out, in ms since 1970 (0: unknown). */
+    val publishedAtMs: Long = 0,
 )
 
 @Serializable
@@ -30,6 +34,7 @@ internal data class GhRelease(
     val draft: Boolean = false,
     val prerelease: Boolean = false,
     @SerialName("html_url") val pageUrl: String = "",
+    @SerialName("published_at") val publishedAt: String? = null,
     val assets: List<GhAsset> = emptyList(),
 )
 
@@ -88,11 +93,17 @@ internal class GitHubReleases(
                         apkName = apk.name,
                         sizeBytes = apk.size,
                         pageUrl = release.pageUrl,
+                        changes = ReleaseHighlights.from(release.body.orEmpty()),
+                        publishedAtMs = epochMs(release.publishedAt),
                     )
                 }
                 .filter { Versions.isNewer(it.version, current) }
                 .maxWithOrNull { a, b -> Versions.compare(a.version, b.version) }
         }
+
+        /** GitHub's "2026-12-19T08:14:26Z", in ms since 1970 (0 when missing or unreadable). */
+        internal fun epochMs(iso: String?): Long =
+            iso?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() } ?: 0L
 
         /** Whether a release file is a Melodix APK ("Melodix-3.0.1-universal.apk"). */
         internal fun isMelodixApk(name: String): Boolean =

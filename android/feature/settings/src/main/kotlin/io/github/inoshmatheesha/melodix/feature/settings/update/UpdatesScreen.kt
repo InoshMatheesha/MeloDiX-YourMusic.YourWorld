@@ -26,7 +26,6 @@ import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -59,9 +58,8 @@ import io.github.inoshmatheesha.melodix.core.ui.theme.LocalTopChromePadding
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
 import io.github.inoshmatheesha.melodix.feature.settings.R
 import io.github.inoshmatheesha.melodix.feature.settings.SwitchRow
-import io.github.inoshmatheesha.melodix.feature.settings.formatBytes
 
-/** The Updates page: asks GitHub for a newer Melodix, shows what's new, downloads and installs it. */
+/** The Updates page: asks GitHub for a newer Melodix, sums up what changed (see ReleaseCard), downloads and installs it. */
 @Composable
 internal fun UpdatesPage(onBack: () -> Unit, viewModel: UpdatesViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -142,28 +140,28 @@ internal fun UpdatesScreen(
     ) {
         item(key = "title") { ScreenTitle(title = stringResource(R.string.updates_title), onBack = onBack) }
         item(key = "status") {
-            CardGroup {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        IconTile(icon = Icons.Rounded.SystemUpdate)
-                        Text(
-                            stringResource(R.string.updates_current, currentVersion),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.testTag("updates_current"),
-                        )
-                    }
-                    // Only a change of step animates; download progress just updates in place.
-                    AnimatedContent(
-                        targetState = state,
-                        contentKey = { it::class },
-                        transitionSpec = { fadeIn(motion.effects()) togetherWith fadeOut(motion.effects()) },
-                        label = "updateStep",
-                    ) { step ->
-                        StatusBody(step, installFailed, canInstall, onCheck, onDownload, onCancel, onAllow, onInstall)
-                    }
+            // A new version gets its own card (highlights, one button); otherwise a small status card.
+            val release = state.newRelease()
+            AnimatedContent(
+                targetState = release != null,
+                transitionSpec = { fadeIn(motion.effects()) togetherWith fadeOut(motion.effects()) },
+                label = "updateCard",
+            ) { hasRelease ->
+                if (hasRelease && release != null) {
+                    ReleaseCard(
+                        release = release,
+                        currentVersion = currentVersion,
+                        state = state,
+                        installFailed = installFailed,
+                        canInstall = canInstall,
+                        onCheck = onCheck,
+                        onDownload = onDownload,
+                        onCancel = onCancel,
+                        onAllow = onAllow,
+                        onInstall = onInstall,
+                    )
+                } else {
+                    StatusCard(currentVersion, state, onCheck)
                 }
             }
         }
@@ -193,106 +191,69 @@ internal fun UpdatesScreen(
     }
 }
 
-/** What the card shows for each step, with the one button that moves it on. */
-@Composable
-private fun StatusBody(
-    state: UpdateState,
-    installFailed: Boolean,
-    canInstall: Boolean,
-    onCheck: () -> Unit,
-    onDownload: (AppRelease) -> Unit,
-    onCancel: () -> Unit,
-    onAllow: () -> Unit,
-    onInstall: (UpdateState.Ready) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-        when (state) {
-            UpdateState.Idle -> Button(stringResource(R.string.updates_check), "updates_check", onCheck)
-            UpdateState.Checking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
-                Note(stringResource(R.string.updates_checking))
-            }
-            UpdateState.UpToDate -> {
-                Text(
-                    stringResource(R.string.updates_up_to_date),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.testTag("updates_up_to_date"),
-                )
-                Button(stringResource(R.string.updates_check_again), "updates_check", onCheck, PillStyle.Tonal)
-            }
-            is UpdateState.Available -> {
-                NewVersion(state.release)
-                val size = state.release.sizeBytes
-                Button(
-                    if (size > 0) stringResource(R.string.updates_download, formatBytes(size)) else stringResource(R.string.updates_download_plain),
-                    "updates_download",
-                    { onDownload(state.release) },
-                )
-            }
-            is UpdateState.Downloading -> {
-                NewVersion(state.release)
-                val percent = (state.progress * 100).toInt()
-                Note(
-                    if (state.progress > 0f) stringResource(R.string.updates_downloading, percent)
-                    else stringResource(R.string.updates_downloading_plain),
-                )
-                LinearProgressIndicator(
-                    progress = { state.progress.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth().testTag("updates_progress"),
-                )
-                Button(stringResource(R.string.updates_cancel), "updates_cancel", onCancel, PillStyle.Tonal)
-            }
-            is UpdateState.Ready -> {
-                NewVersion(state.release, withNotes = false)
-                when {
-                    installFailed -> Note(stringResource(R.string.updates_failed_install))
-                    canInstall -> Note(stringResource(R.string.updates_ready))
-                    else -> Note(stringResource(R.string.updates_allow_text))
-                }
-                if (canInstall) {
-                    Button(stringResource(R.string.updates_install), "updates_install", { onInstall(state) })
-                } else {
-                    Button(stringResource(R.string.updates_allow), "updates_allow", onAllow)
-                }
-            }
-            is UpdateState.Failed -> {
-                Note(
-                    stringResource(
-                        when (state.reason) {
-                            UpdateState.Reason.Offline -> R.string.updates_failed_offline
-                            UpdateState.Reason.Download -> R.string.updates_failed_download
-                            UpdateState.Reason.NotOurApp -> R.string.updates_failed_not_ours
-                        },
-                    ),
-                )
-                // A stopped download starts again; anything else asks GitHub again.
-                val release = state.release
-                Button(
-                    stringResource(R.string.updates_try_again),
-                    "updates_retry",
-                    { if (release != null && state.reason == UpdateState.Reason.Download) onDownload(release) else onCheck() },
-                    PillStyle.Tonal,
-                )
-            }
-        }
-    }
+/** The version shown on a release card, when there is one (a failed download keeps its card). */
+private fun UpdateState.newRelease(): AppRelease? = when (this) {
+    is UpdateState.Available -> release
+    is UpdateState.Downloading -> release
+    is UpdateState.Ready -> release
+    is UpdateState.Failed -> release.takeIf { reason == UpdateState.Reason.Download }
+    else -> null
 }
 
-/** "Melodix 3.0.0 is here" and the release notes. */
+/** No new version (yet): the version you have, and checking for a newer one. */
 @Composable
-private fun NewVersion(release: AppRelease, withNotes: Boolean = true) {
-    Text(
-        stringResource(R.string.updates_available, release.version),
-        style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.testTag("updates_available"),
-    )
-    if (withNotes && release.notes.isNotBlank()) {
-        Text(
-            stringResource(R.string.updates_whats_new),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(release.notes, style = MaterialTheme.typography.bodyMedium)
+private fun StatusCard(currentVersion: String, state: UpdateState, onCheck: () -> Unit) {
+    val motion = MelodixTheme.motion
+    CardGroup {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                IconTile(icon = Icons.Rounded.SystemUpdate)
+                Text(
+                    stringResource(R.string.updates_current, currentVersion),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.testTag("updates_current"),
+                )
+            }
+            AnimatedContent(
+                targetState = state,
+                contentKey = { it::class },
+                transitionSpec = { fadeIn(motion.effects()) togetherWith fadeOut(motion.effects()) },
+                label = "updateStep",
+            ) { step ->
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+                    when (step) {
+                        UpdateState.Checking -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            Note(stringResource(R.string.updates_checking))
+                        }
+                        UpdateState.UpToDate -> {
+                            Text(
+                                stringResource(R.string.updates_up_to_date),
+                                style = MaterialTheme.typography.titleSmall,
+                                modifier = Modifier.testTag("updates_up_to_date"),
+                            )
+                            Button(stringResource(R.string.updates_check_again), "updates_check", onCheck, PillStyle.Tonal)
+                        }
+                        is UpdateState.Failed -> {
+                            Note(
+                                stringResource(
+                                    when (step.reason) {
+                                        UpdateState.Reason.Offline -> R.string.updates_failed_offline
+                                        UpdateState.Reason.Download -> R.string.updates_failed_download
+                                        UpdateState.Reason.NotOurApp -> R.string.updates_failed_not_ours
+                                    },
+                                ),
+                            )
+                            Button(stringResource(R.string.updates_try_again), "updates_retry", onCheck, PillStyle.Tonal)
+                        }
+                        else -> Button(stringResource(R.string.updates_check), "updates_check", onCheck)
+                    }
+                }
+            }
+        }
     }
 }
 
