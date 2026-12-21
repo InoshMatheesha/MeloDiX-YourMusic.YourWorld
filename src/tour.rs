@@ -150,6 +150,8 @@ const STEPS: &[Step] = &[
     ("sh_spot1", 0.8, |_, v| v.sheet = Some(Sheet::import(Service::Spotify).tab(1))),
     ("sh_spot2", 0.8, |_, v| v.sheet = Some(Sheet::import(Service::Spotify).tab(2))),
     ("sh_cloud", 0.8, |_, v| v.sheet = Some(Sheet::import(Service::SoundCloud))),
+    ("sh_quick", 0.8, |_, v| v.sheet = Some(Sheet::quick())),
+    ("sh_quick1", 0.8, |_, v| v.sheet = Some(Sheet::quick().link("https://music.youtube.com/playlist?list=PL1"))),
     ("sh_banner", 1.2, |c, v| {
         if let Some(t) = c.current().cloned() {
             c.set_banner(&t, |b| b.fx = Some([3.0, 100.0, 100.0]));

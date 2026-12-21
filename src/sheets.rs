@@ -29,6 +29,8 @@ pub struct ImportForm {
     liked: bool,
     lists: bool,
     client: String,
+    // Takes a link from any service and works out which one it is.
+    quick: bool,
 }
 
 pub enum Sheet {
@@ -42,13 +44,28 @@ impl Sheet {
         Sheet::Fm(FmForm { key: l.key.clone(), secret: l.secret.clone(), ..Default::default() })
     }
     pub fn import(svc: Service) -> Sheet {
-        Sheet::Import(ImportForm { svc, tab: 0, link: String::new(), into: 0, files: vec![], liked: true, lists: true, client: String::new() })
+        Sheet::Import(ImportForm { svc, tab: 0, link: String::new(), into: 0, files: vec![], liked: true, lists: true, client: String::new(), quick: false })
+    }
+    // One box for a playlist link of any service.
+    pub fn quick() -> Sheet {
+        let mut s = Sheet::import(Service::Spotify);
+        if let Sheet::Import(f) = &mut s {
+            f.quick = true;
+        }
+        s
     }
     // Used by the screenshot tour.
     #[cfg(feature = "tour")]
     pub fn tab(mut self, n: usize) -> Sheet {
         if let Sheet::Import(f) = &mut self {
             f.tab = n;
+        }
+        self
+    }
+    #[cfg(feature = "tour")]
+    pub fn link(mut self, s: &str) -> Sheet {
+        if let Sheet::Import(f) = &mut self {
+            f.link = s.into();
         }
         self
     }
@@ -292,9 +309,12 @@ impl View {
         if core.bring.done {
             return true;
         }
-        let svc = f.svc;
-        let name = svc.name();
+        let quick = f.quick;
+        let found = if quick { imports::detect(&f.link) } else { Some(f.svc) };
+        let svc = found.unwrap_or(f.svc);
+        let name = if found.is_some() { svc.name() } else { "original" };
         let (ic, title) = match svc {
+            _ if found.is_none() => ("link", "Import a playlist"),
             Service::Spotify => ("spotify", "Import from Spotify"),
             Service::YouTube => ("youtube", "Import from YouTube"),
             Service::YtMusic => ("yt-music", "Import from YouTube Music"),
@@ -306,6 +326,7 @@ impl View {
             return true;
         }
         match svc {
+            _ if quick => {}
             Service::Spotify => self.sheet_tabs(ui, pen, &["Playlist link", "Export files", "Log in"], &mut f.tab),
             Service::Apple => self.sheet_tabs(ui, pen, &["Playlist link", "Export files"], &mut f.tab),
             _ => {}
@@ -321,6 +342,7 @@ impl View {
         match f.tab {
             0 => {
                 let hint = match svc {
+                    _ if quick => "Paste a playlist link",
                     Service::Spotify => "Paste a Spotify playlist link",
                     Service::YouTube => "Paste a YouTube playlist or video link",
                     Service::YtMusic => "Paste a YouTube Music playlist link",
@@ -329,6 +351,19 @@ impl View {
                     Service::Yandex => "Paste a Yandex Music playlist link",
                 };
                 go |= self.sheet_field(ui, pen, "sh-link", &mut f.link, hint, "link", false);
+                if quick {
+                    let (s, c) = match found {
+                        _ if f.link.trim().is_empty() => ("Works with Spotify, YouTube, YouTube Music, SoundCloud, Apple Music and Yandex Music links.", self.t.on_var),
+                        Some(Service::Spotify) => ("Spotify link", self.t.primary),
+                        Some(Service::YouTube) => ("YouTube link", self.t.primary),
+                        Some(Service::YtMusic) => ("YouTube Music link", self.t.primary),
+                        Some(Service::SoundCloud) => ("SoundCloud link", self.t.primary),
+                        Some(Service::Apple) => ("Apple Music link", self.t.primary),
+                        Some(Service::Yandex) => ("Yandex Music link", self.t.primary),
+                        None => ("This link is not from a service Melodix can import from.", Color32::from_rgb(255, 120, 110)),
+                    };
+                    self.sheet_note(ui, pen, s, c);
+                }
                 self.sheet_into(ui, core, pen, name, &mut f.into);
             }
             1 => {
@@ -399,7 +434,11 @@ impl View {
             let from = if svc == Service::Apple { "apple" } else { "spotify" };
             self.core(move |c| {
                 c.bring(into, move || match tab {
-                    0 => imports::by_link(svc, &link).map(|x| vec![x]),
+                    0 => match if quick { imports::detect(&link) } else { Some(svc) } {
+                        Some(s) => imports::by_link(s, &link).map(|x| vec![x]),
+                        None if link.trim().is_empty() => Err(anyhow::anyhow!("Paste a link first")),
+                        None => Err(anyhow::anyhow!("This link is not from Spotify, YouTube, YouTube Music, SoundCloud, Apple Music or Yandex Music")),
+                    },
                     1 => imports::files(&files, from, liked, lists),
                     _ => {
                         if !imports::connected() {

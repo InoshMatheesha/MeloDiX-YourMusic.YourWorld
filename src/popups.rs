@@ -33,6 +33,10 @@ impl View {
             if self.round(ui, rr(r.left() + 180.0, r.top() + 16.0, 40.0, 40.0), "dr-new", "plus", 18.0, none, self.t.on_var).on_hover_text(crate::tongue::say("New playlist")).clicked() {
                 self.ask(Dialog::NewPlaylist(String::new(), None));
             }
+            if self.round(ui, rr(r.left() + 136.0, r.top() + 16.0, 40.0, 40.0), "dr-import", "link", 17.0, none, self.t.on_var).on_hover_text(crate::tongue::say("Import a playlist")).clicked() {
+                self.sheet = Some(crate::sheets::Sheet::quick());
+                self.drawer = false;
+            }
             if self.round(ui, rr(r.left() + 224.0, r.top() + 16.0, 40.0, 40.0), "dr-x", "close", 16.0, none, self.t.on_var).clicked() {
                 self.drawer = false;
             }
@@ -729,6 +733,7 @@ impl View {
                     ScrollArea::vertical().auto_shrink(false).show(&mut c, |ui| {
                         let e = TextEdit::multiline(s).frame(Frame::NONE).font(font(15.0, 500)).text_color(self.t.on).desired_width(f32::INFINITY).desired_rows(20);
                         let x = ui.add(e);
+                        crate::kit::edit_menu(&x, s, false, false);
                         if fresh {
                             x.request_focus();
                         }

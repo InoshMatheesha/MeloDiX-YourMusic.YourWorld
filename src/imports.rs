@@ -35,6 +35,32 @@ impl Service {
 // A list ready to be added: its name and songs.
 pub type Found = (String, Vec<Track>);
 
+// Which service a pasted link comes from, for the one import box that takes any link.
+pub fn detect(link: &str) -> Option<Service> {
+    let link = link.trim();
+    if link.starts_with("spotify:") {
+        return Some(Service::Spotify);
+    }
+    let full = if link.contains("://") { link.to_string() } else { format!("https://{link}") };
+    let host = url::Url::parse(&full).ok()?.host_str()?.to_lowercase();
+    let on = |h: &str| host == h || host.ends_with(&format!(".{h}"));
+    Some(if on("spotify.com") || on("spotify.link") {
+        Service::Spotify
+    } else if on("music.youtube.com") {
+        Service::YtMusic
+    } else if on("youtube.com") || on("youtu.be") {
+        Service::YouTube
+    } else if on("soundcloud.com") || host == "soundcloud.app.goo.gl" {
+        Service::SoundCloud
+    } else if on("apple.com") {
+        Service::Apple
+    } else if host.starts_with("music.yandex.") {
+        Service::Yandex
+    } else {
+        return None;
+    })
+}
+
 pub fn by_link(s: Service, link: &str) -> Result<Found> {
     let link = link.trim();
     if link.is_empty() {
@@ -678,6 +704,29 @@ mod tests {
             assert_eq!(spotify_id(&l).unwrap(), ("playlist".to_string(), id.to_string()));
         }
         assert!(spotify_id("https://open.spotify.com/user/x").is_err());
+    }
+
+    #[test]
+    fn links_are_told_apart() {
+        let cases = [
+            ("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=x", Some(Service::Spotify)),
+            ("spotify:playlist:37i9dQZF1DXcBWIGoYBM5M", Some(Service::Spotify)),
+            ("https://spotify.link/abc", Some(Service::Spotify)),
+            ("  https://music.youtube.com/playlist?list=PL1  ", Some(Service::YtMusic)),
+            ("https://www.youtube.com/playlist?list=PL1", Some(Service::YouTube)),
+            ("youtu.be/abc", Some(Service::YouTube)),
+            ("https://m.youtube.com/watch?v=abc", Some(Service::YouTube)),
+            ("https://soundcloud.com/a/sets/b", Some(Service::SoundCloud)),
+            ("https://on.soundcloud.com/x", Some(Service::SoundCloud)),
+            ("https://music.apple.com/us/playlist/x/pl.1", Some(Service::Apple)),
+            ("https://music.yandex.ru/users/a/playlists/3", Some(Service::Yandex)),
+            ("https://notyoutube.com/x", None),
+            ("hello there", None),
+            ("", None),
+        ];
+        for (l, want) in cases {
+            assert_eq!(detect(l), want, "{l}");
+        }
     }
 
     #[test]

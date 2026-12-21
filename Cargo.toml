@@ -10,7 +10,8 @@ description = "Melodix - Your Music. Your World. Native Rust player"
 anyhow = "1"
 crossbeam-channel = "0.5"
 flate2 = "1"
-eframe = { version = "0.37", default-features = false, features = ["glow"] }
+eframe = { version = "0.37", default-features = false, features = ["glow", "clipboard"] }
+arboard = { version = "3.6", default-features = false }
 egui = "0.37"
 env_logger = { version = "0.11", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif"] }

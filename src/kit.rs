@@ -339,7 +339,9 @@ impl View {
             .hint_text(RichText::new(crate::tongue::say(hint)).font(font(size, w)).color(fade(self.t.on_var, 0.62)))
             .align(Align2::LEFT_CENTER)
             .desired_width(r.width());
-        ui.put(r, e)
+        let x = ui.put(r, e);
+        edit_menu(&x, s, true, dots);
+        x
     }
 
     // ---------- scrolling ----------
@@ -687,4 +689,53 @@ pub fn layer<R>(ctx: &Context, name: &str, order: Order, r: Rect, body: impl FnO
             body(ui)
         })
         .inner
+}
+
+// Cut, copy, paste and select all on a right click, like any other text box.
+// `hidden` is a password field: nothing can be copied out of it.
+pub fn edit_menu(x: &Response, s: &mut String, single: bool, hidden: bool) {
+    let ctx = x.ctx.clone();
+    let id = x.id;
+    x.context_menu(|ui| {
+        let mut state = text_edit::TextEditState::load(&ctx, id).unwrap_or_default();
+        let n = s.chars().count();
+        let (c0, c1) = state.cursor.char_range().map_or((n, n), |r| {
+            let r = r.as_sorted_char_range();
+            (usize::from(r.start).min(n), usize::from(r.end).min(n))
+        });
+        let byte = |c: usize| s.char_indices().nth(c).map_or(s.len(), |(b, _)| b);
+        let (a, b) = (byte(c0), byte(c1));
+        let some = a < b && !hidden;
+        let mut put = None;
+        if ui.add_enabled(some, Button::new("Cut")).clicked() {
+            ctx.copy_text(s[a..b].to_string());
+            s.replace_range(a..b, "");
+            put = Some(c0);
+            ui.close();
+        }
+        if ui.add_enabled(some, Button::new("Copy")).clicked() {
+            ctx.copy_text(s[a..b].to_string());
+            ui.close();
+        }
+        if ui.button("Paste").clicked() {
+            if let Some(t) = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()) {
+                let t = if single { t.trim_matches(['\r', '\n']).replace("\r\n", " ").replace(['\r', '\n'], " ") } else { t.replace("\r\n", "\n") };
+                s.replace_range(a..b, &t);
+                put = Some(c0 + t.chars().count());
+            }
+            ui.close();
+        }
+        ui.separator();
+        if ui.add_enabled(!s.is_empty(), Button::new("Select all")).clicked() {
+            state.cursor.set_char_range(Some(text::CCursorRange::two(text::CCursor::new(0), text::CCursor::new(s.chars().count()))));
+            state.clone().store(&ctx, id);
+            ctx.memory_mut(|m| m.request_focus(id));
+            ui.close();
+        }
+        if let Some(c) = put {
+            state.cursor.set_char_range(Some(text::CCursorRange::one(text::CCursor::new(c))));
+            state.store(&ctx, id);
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+    });
 }
