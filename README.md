@@ -159,7 +159,7 @@ Requires Android 8.0 or newer. See [Download and install](#download-and-install)
 ## Screenshots
 
 <p align="center">
-  <img src="github/readme/HomePage.png" alt="Melodix home page with For you mixes, liked songs and the lyrics panel" width="92%">
+  <img src="github/readme/HomePage.png" alt="Melodix home page with For you mixes, liked songs and the playing cover at the side" width="92%">
 </p>
 <p align="center">
   <b>Home</b> - <i>For you</i> and Daily Mixes built from your listening, with the lyrics panel docked beside the player.
