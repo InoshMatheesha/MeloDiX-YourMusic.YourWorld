@@ -96,7 +96,8 @@ class MelodixPlaybackService : MediaSessionService() {
         super.onCreate()
         val dataSources = StreamDataSource.factory(this, client, resolver, offline, prefs)
         val music = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
-        val player = ExoPlayer.Builder(this, BassTapRenderers(this, bassMeter))
+        val place = SongPlace()
+        val player = ExoPlayer.Builder(this, BassTapRenderers(this, bassMeter, place))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
             .setAudioAttributes(music, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -117,8 +118,9 @@ class MelodixPlaybackService : MediaSessionService() {
             main = player,
             prefs = prefs,
             scope = scope,
-            makeTail = {
-                ExoPlayer.Builder(this)
+            mainPlace = place,
+            makeTail = { tailPlace ->
+                ExoPlayer.Builder(this, SongPlaceRenderers(this, tailPlace))
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
                     .setAudioAttributes(music, /* handleAudioFocus = */ false)
                     .setWakeMode(C.WAKE_MODE_NETWORK)

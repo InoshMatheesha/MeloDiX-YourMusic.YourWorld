@@ -2,6 +2,7 @@ package io.github.inoshmatheesha.melodix.core.player
 
 import io.github.inoshmatheesha.melodix.core.player.CrossfadeRules.Phase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CrossfadeRulesTest {
@@ -28,7 +29,17 @@ class CrossfadeRulesTest {
         assertEquals(Phase.Prepare, CrossfadeRules.phase(leftMs = fade + CrossfadeRules.PREPARE_LEAD_MS, fadeMs = fade))
         assertEquals(Phase.Prepare, CrossfadeRules.phase(leftMs = fade + 1, fadeMs = fade))
         assertEquals(Phase.Fade, CrossfadeRules.phase(leftMs = fade, fadeMs = fade))
-        assertEquals(Phase.Fade, CrossfadeRules.phase(leftMs = 0, fadeMs = fade))
+        // A fade that could not start in time may start late, but not at the very end.
+        assertEquals(Phase.Fade, CrossfadeRules.phase(leftMs = CrossfadeRules.MIN_FADE_MS, fadeMs = fade))
+        assertEquals(Phase.TooLate, CrossfadeRules.phase(leftMs = CrossfadeRules.MIN_FADE_MS - 1, fadeMs = fade))
+        assertEquals(Phase.TooLate, CrossfadeRules.phase(leftMs = 0, fadeMs = fade))
+    }
+
+    @Test
+    fun theTailsLeadIsOnlyTrustedWhenTheChecksAgree() {
+        assertEquals(-9_600L, CrossfadeRules.steadyLead(listOf(-9_600, -9_601, -9_599, -9_600)))
+        assertNull(CrossfadeRules.steadyLead(listOf(-9_600, -9_600, -8_576, -9_600)))
+        assertNull(CrossfadeRules.steadyLead(emptyList()))
     }
 
     @Test
