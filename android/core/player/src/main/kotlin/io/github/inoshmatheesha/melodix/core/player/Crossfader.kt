@@ -42,6 +42,8 @@ internal class Crossfader(
     private val mainPlace: SongPlace,
     /** Makes a player for the tail: same sources, no audio focus of its own. */
     private val makeTail: (SongPlace) -> ExoPlayer,
+    /** Whether effects change the sound ([SoundMix]): two players then sound alike, not the same. */
+    private val soundChanged: () -> Boolean = { false },
     /** Where a song's music starts (after a talking intro, see [SongOnly]). */
     private val startOf: (mediaId: String) -> Long = { 0L },
     /** Where the current song's music ends (before talking at the end, see [SongOnly]). */
@@ -75,6 +77,10 @@ internal class Crossfader(
                     )
                 ) {
                     onPlayStateChanged()
+                }
+                if (events.contains(Player.EVENT_PLAYBACK_PARAMETERS_CHANGED)) {
+                    // A new speed: a tail that is not heard yet starts again with it.
+                    if (fading) tail?.playbackParameters = player.playbackParameters else dropTail()
                 }
                 if (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)) onSongChanged(player.currentMediaItem?.mediaId)
             }
@@ -131,11 +137,13 @@ internal class Crossfader(
             main.repeatMode != Player.REPEAT_MODE_ONE &&
             main.hasNextMediaItem()
         if (!canFade) return dropTail()
-        val left = duration - main.currentPosition
+        // In time to listen: a slowed song takes longer to get to its end.
+        val speed = main.playbackParameters.speed
+        val left = ((duration - main.currentPosition) / speed).toLong()
         when (CrossfadeRules.phase(leftMs = left, fadeMs = fade)) {
             CrossfadeRules.Phase.Wait, CrossfadeRules.Phase.TooLate -> dropTail()
             CrossfadeRules.Phase.Prepare -> {
-                if (tailFor != id) openTail(id, duration - fade - CrossfadeRules.ALIGN_LEAD_MS)
+                if (tailFor != id) openTail(id, duration - ((fade + CrossfadeRules.ALIGN_LEAD_MS) * speed).toLong())
                 alignTail()
             }
             CrossfadeRules.Phase.Fade -> {
@@ -152,6 +160,7 @@ internal class Crossfader(
         tailPlace = SongPlace()
         tail = makeTail(tailPlace).apply {
             volume = 0f
+            playbackParameters = main.playbackParameters
             setMediaItem(item, maxOf(fromMs, main.currentPosition + REOPEN_AHEAD_MS))
             playWhenReady = false
             prepare()
@@ -220,15 +229,21 @@ internal class Crossfader(
         if (ofTail.sound.size < skip + length) return
         val nowMain = mainPlace.now() ?: return
         val nowTail = tailPlace.now() ?: return
+        val changed = soundChanged()
+        // Another tempo at the same pitch: the sound is cut and joined, by each player elsewhere.
+        val stretched = main.playbackParameters.let { it.speed != it.pitch }
+        // Where the tail's sound is if both are at the same moment now.
+        val expected = (ofTail.from + skip - nowTail + nowMain - ofMain.from).toInt()
+        val near = ofMain.rate * MAX_APART_MS.toInt() / 1000
         matching = scope.launch {
             val startedAt = SystemClock.elapsedRealtime()
             val at = withContext(Dispatchers.Default) {
-                SongMatch.find(
-                    piece = ofTail.sound.copyOfRange(skip, skip + length),
-                    sound = ofMain.sound,
-                    // Where it is if both are at the same moment now.
-                    expected = (ofTail.from + skip - nowTail + nowMain - ofMain.from).toInt(),
-                )
+                val piece = ofTail.sound.copyOfRange(skip, skip + length)
+                if (stretched) {
+                    SongMatch.findStretched(piece, ofMain.sound, expected, ofMain.rate)
+                } else {
+                    SongMatch.find(piece, ofMain.sound, expected, within = if (changed) near else null)
+                }
             }
             Log.i(TAG, "Compared the sound in ${SystemClock.elapsedRealtime() - startedAt}ms: ${if (at != null) "found" else "not found yet"}")
             if (at != null) {

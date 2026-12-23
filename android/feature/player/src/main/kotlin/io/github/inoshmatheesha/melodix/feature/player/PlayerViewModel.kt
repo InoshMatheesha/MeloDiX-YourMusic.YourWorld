@@ -12,6 +12,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.inoshmatheesha.melodix.core.player.PlayerConnection
 import io.github.inoshmatheesha.melodix.core.player.PlayerState
 import io.github.inoshmatheesha.melodix.core.player.QueueState
+import io.github.inoshmatheesha.melodix.core.player.SoundChoice
+import io.github.inoshmatheesha.melodix.core.player.SoundSetting
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -35,6 +37,7 @@ class PlayerViewModel @Inject constructor(
     private val likedSongs: LikedSongs,
     private val lyricsRepository: LyricsRepository,
     private val settingsRepository: SettingsRepository,
+    private val soundSetting: SoundSetting,
     /** The bass of what is playing, for the pulsing cover. */
     val bassMeter: BassMeter,
 ) : ViewModel() {
@@ -68,6 +71,17 @@ class PlayerViewModel @Inject constructor(
     fun toggleLike() {
         player.state.value.track?.let(likedSongs::toggle)
     }
+
+    /** The sound preset or own mix, and whether the original is held to compare. */
+    val sound: StateFlow<SoundChoice> = soundSetting.choice
+    val comparingSound: StateFlow<Boolean> = soundSetting.comparing
+    internal val soundActions = SoundActions(
+        pick = soundSetting::pick,
+        strength = soundSetting::setStrength,
+        tune = soundSetting::tune,
+        reset = soundSetting::reset,
+        compare = soundSetting::compare,
+    )
 
     /** Lyrics on or off, the bass pulse and its strength (Settings, or the lyrics button). */
     val settings: StateFlow<AppSettings> = settingsRepository.settings

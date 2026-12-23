@@ -15,6 +15,7 @@ import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -103,10 +104,49 @@ class CrossfadeHandoverTest {
     @Test
     fun startedShortlyBeforeTheFade() = check(wav("song.wav", song), startMs = 31_500, beforeS = 2, afterS = 6)
 
+    /** With a sound preset, the two players still have to be at the same moment. */
+    @Test
+    fun slowedReverb() = check(SoundPreset.SlowedReverb)
+
+    @Test
+    fun nightcore() = check(SoundPreset.Nightcore)
+
+    @Test
+    fun orbit() = check(SoundPreset.Orbit)
+
+    @Test
+    fun deepBass() = check(SoundPreset.DeepBass)
+
+    /** The tempo changes by joining pieces, which the two players cut in other places. */
+    @Test
+    fun workout() = check(SoundPreset.Workout)
+
+    @Test
+    fun practice() = check(SoundPreset.Practice)
+
+    private fun check(preset: SoundPreset) {
+        mix = preset.mix
+        // The fade starts 8 s into the recording, as without a preset.
+        check(wav("song.wav", song), startMs = (SONG_S * 1_000 - 14_000 * mix.playbackSpeed).toLong())
+    }
+
+    private var mix = SoundMix.Original
+
+    /** The song as it sounds with the speed of [mix] (a changed tempo leaves its pieces as they are). */
+    private val reference: ShortArray by lazy {
+        val v = mix.playbackPitch
+        ShortArray((song.size / v).toInt() - 1) {
+            val at = it * v.toDouble()
+            val i = at.toInt()
+            (song[i] + (song[i + 1] - song[i]) * (at - i)).toInt().toShort()
+        }
+    }
+
     /** Several runs: where the hand-over lands between two position checks is chance. */
     private fun check(songFile: File, startMs: Long = 26_000, beforeS: Int = 7, afterS: Int = 10, jumpFromMs: Long? = null) {
         val silence = wav("silence.wav", ShortArray(RATE * SONG_S))
-        val jumps = (0 until RUNS).map { run ->
+        val runs = if (mix == SoundMix.Original) RUNS else RUNS_WITH_PRESET
+        val jumps = (0 until runs).map { run ->
             var heard: ShortArray
             var tries = 0
             do {
@@ -120,7 +160,7 @@ class CrossfadeHandoverTest {
             jumpMs(heard, RATE * beforeS, RATE * afterS)
                 .also { Log.i(TAG, "${songFile.name}, run $run: the song jumped by $it ms at the hand-over") }
         }
-        assertTrue("Jumps at the hand-over (ms, minus = repeated): $jumps", jumps.all { abs(it) <= MAX_JUMP_MS })
+        assertTrue("Jumps at the hand-over (ms, minus = repeated): $jumps", jumps.all { abs(it) <= if (mix.tempo == 1f) MAX_JUMP_MS else MAX_STRETCHED_JUMP_MS })
     }
 
     private fun record(songFile: File, next: File, startMs: Long, seconds: Int, jumpFromMs: Long?): ShortArray {
@@ -147,7 +187,8 @@ class CrossfadeHandoverTest {
         instrumentation.runOnMainSync {
             val place = SongPlace()
             main = player(place)
-            crossfader = Crossfader(main, SixSeconds, scope, place, makeTail = ::player)
+            main.playbackParameters = PlaybackParameters(mix.playbackSpeed, mix.playbackPitch)
+            crossfader = Crossfader(main, SixSeconds, scope, place, soundChanged = { mix != SoundMix.Original }, makeTail = ::player)
             main.setMediaItems(listOf(songFile, next).map { MediaItem.Builder().setMediaId(it.name).setUri(Uri.fromFile(it)).build() })
             main.seekTo(0, jumpFromMs ?: startMs)
             main.prepare()
@@ -169,7 +210,7 @@ class CrossfadeHandoverTest {
         return ShortArray(stereo.size / 2) { stereo[it * 2] }
     }
 
-    private fun player(place: SongPlace): ExoPlayer = ExoPlayer.Builder(context, SongPlaceRenderers(context, place))
+    private fun player(place: SongPlace): ExoPlayer = ExoPlayer.Builder(context, SongPlaceRenderers(context, place, { mix }))
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
             false,
@@ -189,14 +230,15 @@ class CrossfadeHandoverTest {
     private fun jumpMs(heard: ShortArray, beforeAt: Int, afterAt: Int): Double {
         val before = placeInSong(heard, beforeAt) ?: error("The song was not heard before the fade")
         val after = placeInSong(heard, afterAt) ?: error("The song was not heard during the fade")
-        return (after - before - (afterAt - beforeAt)) * 1000.0 / RATE
+        return ((after - before) / mix.tempo - (afterAt - beforeAt)) * 1000.0 / RATE
     }
 
     /** Which sample of the song is heard at [at] in the recording. */
     private fun placeInSong(heard: ShortArray, at: Int): Int? {
         var best = 0.0
         var place = -1
-        for (from in RATE * 25 until song.size - WINDOW) {
+        val song = reference
+        for (from in song.size * 9 / 20 until song.size - WINDOW) {
             var dot = 0L
             for (i in 0 until WINDOW) dot += heard[at + i] * song[from + i]
             if (dot > best) {
@@ -211,7 +253,7 @@ class CrossfadeHandoverTest {
             a += heard[at + i].toDouble() * heard[at + i]
             b += song[place + i].toDouble() * song[place + i]
         }
-        return place.takeIf { best / sqrt(a * b) > 0.5 }
+        return place.takeIf { best / sqrt(a * b) > if (mix == SoundMix.Original) 0.5 else 0.2 }
     }
 
     private fun encode(name: String, mime: String, container: Int): File {
@@ -279,7 +321,9 @@ class CrossfadeHandoverTest {
         const val RATE = 48_000
         const val SONG_S = 40
         const val RUNS = 3
+        const val RUNS_WITH_PRESET = 2
         const val MAX_TRIES = 3
+        const val MAX_STRETCHED_JUMP_MS = 30.0
         const val WINDOW = 1024
         const val MAX_JUMP_MS = 3.0
     }

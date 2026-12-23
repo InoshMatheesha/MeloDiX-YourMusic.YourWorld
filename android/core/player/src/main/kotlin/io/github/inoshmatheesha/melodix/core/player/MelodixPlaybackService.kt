@@ -8,6 +8,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.util.UnstableApi
@@ -43,6 +44,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import javax.inject.Inject
@@ -74,6 +78,8 @@ class MelodixPlaybackService : MediaSessionService() {
 
     @Inject lateinit var bassMeter: BassMeter
 
+    @Inject lateinit var soundSetting: SoundSetting
+
     @Inject lateinit var prefs: PlaybackPrefs
 
     @Inject lateinit var nonMusicParts: NonMusicParts
@@ -97,7 +103,7 @@ class MelodixPlaybackService : MediaSessionService() {
         val dataSources = StreamDataSource.factory(this, client, resolver, offline, prefs)
         val music = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build()
         val place = SongPlace()
-        val player = ExoPlayer.Builder(this, BassTapRenderers(this, bassMeter, place))
+        val player = ExoPlayer.Builder(this, BassTapRenderers(this, bassMeter, place, soundSetting::heard))
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
             .setAudioAttributes(music, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -120,15 +126,30 @@ class MelodixPlaybackService : MediaSessionService() {
             scope = scope,
             mainPlace = place,
             makeTail = { tailPlace ->
-                ExoPlayer.Builder(this, SongPlaceRenderers(this, tailPlace))
+                ExoPlayer.Builder(this, SongPlaceRenderers(this, tailPlace, soundSetting::heard))
                     .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
                     .setAudioAttributes(music, /* handleAudioFocus = */ false)
                     .setWakeMode(C.WAKE_MODE_NETWORK)
                     .build()
             },
+            soundChanged = { soundSetting.heard() != SoundMix.Original },
             startOf = talkSkipper::startOf,
             endOf = talkSkipper::endOf,
         )
+        // Speed and pitch are the player's; the other effects are in its SoundChain.
+        fun setSpeed(mix: SoundMix) {
+            player.playbackParameters = PlaybackParameters(mix.playbackSpeed, mix.playbackPitch)
+        }
+        setSpeed(soundSetting.heard())
+        scope.launch {
+            combine(soundSetting.choice, soundSetting.comparing) { _, _ -> soundSetting.heard() }
+                .distinctUntilChanged { a, b -> a.playbackSpeed == b.playbackSpeed && a.playbackPitch == b.playbackPitch }
+                .collectLatest {
+                    // A slider passes many speeds: only where it rests is played.
+                    delay(SPEED_SETTLE_MS)
+                    setSpeed(it)
+                }
+        }
         val events = PlayerEvents(player)
         player.addListener(events)
         // The speaker buffer's size: the bass meter looks back by that much (see BassMeter).
@@ -384,6 +405,7 @@ class MelodixPlaybackService : MediaSessionService() {
     private companion object {
         const val TAG = "MelodixPlayback"
         const val COVER_PX = 720
+        const val SPEED_SETTLE_MS = 90L
         const val END_CHECK_MS = 5_000L
         /** How often the time heard is written down while music plays. */
         const val TIME_REPORT_MS = 10_000L

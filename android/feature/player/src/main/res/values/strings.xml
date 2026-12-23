@@ -52,4 +52,40 @@
     <string name="now_playing_unlike">Remove from Liked songs</string>
     <string name="now_playing_more">More</string>
     <string name="now_playing_failed">Could not play this song. Check your internet and press play.</string>
+
+    <!-- Sound -->
+    <string name="sound_title">Sound</string>
+    <string name="sound_close">Close sound</string>
+    <string name="sound_reset">Back to the original sound</string>
+    <string name="sound_compare">Hold to hear the original</string>
+    <string name="sound_original">Original</string>
+    <string name="sound_own">Your mix</string>
+    <string name="sound_vibe">Vibe</string>
+    <string name="sound_space">Space</string>
+    <string name="sound_tone">Tone</string>
+    <string name="sound_tempo">Tempo</string>
+    <string name="sound_yours">Yours</string>
+    <string name="sound_slowed">Slowed</string>
+    <string name="sound_slowed_reverb">Slowed + reverb</string>
+    <string name="sound_sped_up">Sped up</string>
+    <string name="sound_nightcore">Nightcore</string>
+    <string name="sound_orbit">8D</string>
+    <string name="sound_concert_hall">Concert hall</string>
+    <string name="sound_dreamy">Dreamy</string>
+    <string name="sound_next_room">Next room</string>
+    <string name="sound_deep_bass">Deep bass</string>
+    <string name="sound_clear_voice">Clear voice</string>
+    <string name="sound_lofi">Lo-fi</string>
+    <string name="sound_karaoke">Karaoke</string>
+    <string name="sound_practice">Practice</string>
+    <string name="sound_chill">Chill</string>
+    <string name="sound_upbeat">Upbeat</string>
+    <string name="sound_workout">Workout</string>
+    <string name="sound_strength">Strength</string>
+    <string name="sound_speed">Speed</string>
+    <string name="sound_pitch">Pitch</string>
+    <string name="sound_bass">Bass</string>
+    <string name="sound_treble">Treble</string>
+    <string name="sound_reverb">Reverb</string>
+    <string name="sound_echo">Echo</string>
 </resources>

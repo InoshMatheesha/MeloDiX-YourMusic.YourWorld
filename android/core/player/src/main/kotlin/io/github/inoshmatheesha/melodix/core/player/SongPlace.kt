@@ -177,12 +177,13 @@ internal class SongPlace {
     }
 }
 
-/** The player's usual parts, with [SongPlace] and extra [processors]. */
+/** The player's usual parts, with [SongPlace], the effects of [sound] and [last] a look at what comes out. */
 @UnstableApi
 internal open class SongPlaceRenderers(
     context: Context,
     private val place: SongPlace,
-    private vararg val processors: AudioProcessor,
+    private val sound: () -> SoundMix = { SoundMix.Original },
+    private vararg val last: AudioProcessor,
 ) : DefaultRenderersFactory(context) {
 
     override fun buildAudioSink(
@@ -192,7 +193,7 @@ internal open class SongPlaceRenderers(
     ): AudioSink = DefaultAudioSink.Builder(context)
         .setEnableFloatOutput(enableFloatOutput)
         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-        .setAudioProcessors(arrayOf(*processors))
+        .setAudioProcessorChain(SoundChain(sound, *last))
         .setAudioOutputProvider(place.tracks(context))
         .build()
 }

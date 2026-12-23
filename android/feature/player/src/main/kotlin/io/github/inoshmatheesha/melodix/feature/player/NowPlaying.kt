@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.animation.AnimatedVisibility
@@ -61,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalFocusManager
@@ -178,6 +180,8 @@ private fun NowPlayingRoute(viewModel: PlayerViewModel, onClose: () -> Unit, onA
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val menu = LocalTrackMenu.current
+    val sound by viewModel.sound.collectAsStateWithLifecycle()
+    var soundOpen by rememberSaveable { mutableStateOf(false) }
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = queueOpen) { queueOpen = false }
 
@@ -233,8 +237,29 @@ private fun NowPlayingRoute(viewModel: PlayerViewModel, onClose: () -> Unit, onA
         onLyricsRetry = viewModel::retryLyrics,
         showLyrics = settings.showLyrics,
         onShowLyrics = viewModel::setShowLyrics,
-        pulseStrength = if (settings.bassPulse) settings.pulseStrength else 0f,
+        // Under the Sound sheet the cover rests: its wave is what moves with the music.
+        pulseStrength = if (settings.bassPulse && !soundOpen) settings.pulseStrength else 0f,
+        soundOn = sound.active,
+        onSound = { soundOpen = true },
     )
+
+    Box(Modifier.fillMaxSize()) {
+        val comparing by viewModel.comparingSound.collectAsStateWithLifecycle()
+        // The wave wears the cover's colours, light enough to read on the sheet.
+        val cover = rememberCoverColors(state.track?.artworkUrl)
+        val accent = MaterialTheme.colorScheme.primary
+        SoundSheet(
+            visible = soundOpen,
+            choice = sound,
+            comparing = comparing,
+            playing = playing,
+            level = viewModel.bassMeter::level,
+            waveFrom = cover?.main?.let { lerp(it, Color.White, 0.55f) } ?: accent,
+            waveTo = cover?.second?.let { lerp(it, Color.White, 0.55f) } ?: accent,
+            actions = viewModel.soundActions,
+            onDismiss = { soundOpen = false },
+        )
+    }
 }
 
 /**
@@ -287,6 +312,8 @@ internal fun NowPlayingScreen(
     showLyrics: Boolean = true,
     onShowLyrics: (Boolean) -> Unit = {},
     pulseStrength: Float = 0.6f,
+    soundOn: Boolean = false,
+    onSound: () -> Unit = {},
 ) {
     val track = state.track
     val motion = MelodixTheme.motion
@@ -353,7 +380,17 @@ internal fun NowPlayingScreen(
                         modifier = Modifier.testTag("now_playing_close"),
                     )
                     Spacer(Modifier.weight(1f))
-                    // Lyrics on / off (only on the player; the queue has its own header).
+                    // Sound presets and lyrics on / off (only on the player; the queue has its own header).
+                    AnimatedVisibility(visible = !queueOpen, enter = fadeIn(), exit = fadeOut()) {
+                        RoundButton(
+                            icon = Icons.Rounded.GraphicEq,
+                            contentDescription = stringResource(R.string.sound_title),
+                            onClick = onSound,
+                            size = 40.dp,
+                            selected = soundOn,
+                            modifier = Modifier.padding(end = 10.dp).testTag("now_playing_sound"),
+                        )
+                    }
                     AnimatedVisibility(visible = !queueOpen, enter = fadeIn(), exit = fadeOut()) {
                         RoundButton(
                             icon = Icons.Rounded.Lyrics,

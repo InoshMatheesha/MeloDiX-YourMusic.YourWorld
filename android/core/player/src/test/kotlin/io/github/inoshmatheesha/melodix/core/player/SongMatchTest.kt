@@ -44,6 +44,22 @@ class SongMatchTest {
         assertEquals(10_000 + 3 * rate, at)
     }
 
+    /** [song] a quarter faster: every 40 ms a bit of 10 ms is left out, the first at [first]. */
+    private fun faster(song: ShortArray, first: Int) =
+        song.filterIndexed { i, _ -> i < first || (i - first) % (rate / 20) >= rate / 100 }.toShortArray()
+
+    @Test
+    fun aChangedTempoIsFoundThoughCutElsewhere() {
+        val song = music(6, seed = 8)
+        val one = faster(song, 0)
+        val two = faster(song, 1_100)
+        for (off in listOf(-14_000, 0, 9_000)) {
+            val at = SongMatch.findStretched(two.copyOfRange(100_000, 100_000 + piece), one, 100_000 + off, rate)
+            assertEquals("$off", 100_000.0, at!!.toDouble(), rate * 0.012)
+        }
+        assertNull(SongMatch.findStretched(music(1, seed = 9).copyOf(piece), one, 100_000, rate))
+    }
+
     @Test
     fun nothingIsFoundInOtherMusicOrInSilence() {
         val song = music(6, seed = 5)
