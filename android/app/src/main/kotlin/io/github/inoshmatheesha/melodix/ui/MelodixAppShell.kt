@@ -71,6 +71,7 @@ import io.github.inoshmatheesha.melodix.R
 import io.github.inoshmatheesha.melodix.core.ui.component.BottomBarItem
 import io.github.inoshmatheesha.melodix.core.ui.component.MelodixBottomBar
 import io.github.inoshmatheesha.melodix.core.ui.component.SearchPill
+import io.github.inoshmatheesha.melodix.core.ui.component.tabCentreFromEdge
 import io.github.inoshmatheesha.melodix.core.ui.theme.LocalBottomChromePadding
 import io.github.inoshmatheesha.melodix.core.ui.theme.LocalHazeState
 import io.github.inoshmatheesha.melodix.core.ui.theme.LocalTopChromePadding
@@ -366,7 +367,8 @@ fun MelodixAppShell(
                 },
                 onDismiss = { moreOpen = false },
                 endOffset = moreEnd,
-                startOffset = sideGap + sideInset,
+                anchorEnd = tabCentreFromEdge(sideBarWidth ?: (innerWidth - sideInset * 2), barItems.size),
+                anchorBottom = barBottomGap + MelodixChrome.TabBarHeight / 2,
                 twoColumns = sideways,
             )
 

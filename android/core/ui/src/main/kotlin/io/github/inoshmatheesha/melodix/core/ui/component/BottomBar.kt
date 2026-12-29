@@ -1,70 +1,62 @@
 package io.github.inoshmatheesha.melodix.core.ui.component
 
-import androidx.compose.runtime.getValue
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.draw.innerShadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.LayoutDirection
-import kotlin.math.abs
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import kotlinx.coroutines.launch
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixChrome
-import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 /** One tab of the bottom bar. */
 @Immutable
@@ -81,9 +73,10 @@ val TabBarShrink = 12.dp
 
 /**
  * The Melodix tab bar: one floating glass pill holding every tab (Home first,
- * More last). The selected tab sits under a glass "water drop" (see [LiquidDrop]):
- * changing tab, the drop lifts and swells a little past the bar like a lens, stretches
- * toward the new tab, then settles into it with a small wobble, and the new icon pops.
+ * More last). The selected tab rests on a flat dark pill in the accent colour. Touching
+ * the bar lifts that pill into a clear glass lens (see [LiquidLens]): it slides under the
+ * finger, enlarges and bends the tabs below it, and the tabs take the accent colour
+ * exactly where the glass covers them. Letting go selects the tab under it.
  *
  * @param compact 0 = full bar, 1 = scrolled away: [TabBarShrink] lower and the labels
  *   gone. Read only while measuring and drawing, so scrolling never recomposes the bar.
@@ -103,7 +96,17 @@ fun MelodixBottomBar(
     width: Dp? = null,
 ) {
     val haptics = LocalHapticFeedback.current
-    val drop = rememberLiquidDrop(selectedIndex.coerceAtLeast(0))
+    val scope = rememberCoroutineScope()
+    val lens = rememberLiquidLens(selectedIndex.coerceAtLeast(0))
+    val latestSelected by rememberUpdatedState(selectedIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+    val latestPill by rememberUpdatedState(pill)
+    val select = { index: Int ->
+        lens.settle(index)
+        latestOnSelect(index)
+        scope.launch { lens.returnIfUnselected { latestSelected } }
+        Unit
+    }
     // The tabs keep their full-width layout and the glass folds around them, so Home
     // stays where it is and ends up alone in the circle.
     val fullWidth = width ?: (LocalWindowInfo.current.containerDpSize.width - MelodixChrome.SideInset * 2)
@@ -115,6 +118,12 @@ fun MelodixBottomBar(
                 val height = (MelodixChrome.TabBarHeight - TabBarShrink * compact()).roundToPx()
                 val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
                 layout(constraints.maxWidth, height) { placeable.place(0, 0) }
+            }
+            // Touched, the whole bar swells a little.
+            .graphicsLayer {
+                val swell = 1f + BarSwell * lens.lift.value * (1f - pill().coerceIn(0f, 1f))
+                scaleX = swell
+                scaleY = swell
             },
     ) {
         // The glass itself. Folding into the circle, its width goes from the full bar to
@@ -128,9 +137,9 @@ fun MelodixBottomBar(
                 layout(full, height) { placeable.place(0, 0) }
             },
         ) {}
-        // The drop and the tabs sit on top of the glass, not inside it, so the drop can
-        // swell a little past the bar as it lifts. While folding they are cut to the glass.
-        BoxWithConstraints(
+        // The lens and the tabs sit on top of the glass, not inside it, so the lens can
+        // stand out past the bar as it lifts. While folding they are cut to the glass.
+        Box(
             modifier = Modifier
                 .wrapContentWidth(Alignment.Start, unbounded = true)
                 .requiredWidth(fullWidth)
@@ -138,7 +147,8 @@ fun MelodixBottomBar(
                 .graphicsLayer {
                     // Slide Home to the centre of the circle as it folds.
                     val p = pill().coerceIn(0f, 1f)
-                    val firstTabCentre = 6.dp.toPx() + (fullWidth.toPx() - 12.dp.toPx()) / items.size / 2f
+                    val inset = LiquidLens.INSET.dp.toPx()
+                    val firstTabCentre = inset + (size.width - inset * 2f) / items.size / 2f
                     val shift = (size.height / 2f - firstTabCentre) * p
                     translationX = shift
                     clip = p > 0f
@@ -147,69 +157,117 @@ fun MelodixBottomBar(
                         shape = GlassCut(left = -shift, width = glassWidth)
                     }
                 }
-                .padding(6.dp),
-        ) {
-            val itemWidth = maxWidth / items.size
-            Box(
-                modifier = Modifier
-                    .graphicsLayer { alpha = if (selectedIndex == 0) 1f else fadeWithPill(pill) }
-                    // The drop's place and size are read here, while laying out, so its
-                    // whole animation never recomposes the bar.
-                    .layout { measurable, constraints ->
-                        val tab = itemWidth.toPx()
-                        val height = constraints.maxHeight
-                        val shape = LiquidDrop.shape(drop.left.value, drop.right.value, tab)
-                        val lift = drop.lift.value
-                        // Lifting, the drop swells (more up and down than sideways).
-                        val dropWidth = shape.width * (1f + LiftWide * lift)
-                        val dropHeightF = height * shape.heightScale * (1f + LiftTall * lift)
-                        // Folding into the circle: it narrows into a round dot centred on
-                        // Home, so it never shows as a flat band.
-                        val p = pill().coerceIn(0f, 1f)
-                        val width = (dropWidth + (minOf(height.toFloat(), tab) - dropWidth) * p).roundToInt()
-                        val dropHeight = (dropHeightF + (height - dropHeightF) * p).roundToInt()
-                        val placeable = measurable.measure(Constraints.fixed(width, dropHeight))
-                        layout(width, height) {
-                            val x = shape.x + (shape.width - width) / 2f
-                            placeable.place(x.roundToInt(), (height - dropHeight) / 2)
+                .pointerInput(items.size) {
+                    val inset = LiquidLens.INSET.dp.toPx()
+                    val last = items.size - 1
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        // Folded, only Home is left: a plain button.
+                        if (latestPill() > 0.5f) return@awaitEachGesture
+                        val tab = (size.width - inset * 2f) / items.size
+                        val start = ((down.position.x - inset) / tab).toInt().coerceIn(0, last)
+                        var over = start
+                        var dragging = false
+                        var chosen = false
+                        down.consume()
+                        lens.press(start)
+                        if (start != latestSelected) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        try {
+                            while (true) {
+                                val change = awaitPointerEvent(PointerEventPass.Initial).changes
+                                    .firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) {
+                                    // Already consumed here means the system took the touch away.
+                                    chosen = !change.isConsumed
+                                    change.consume()
+                                    break
+                                }
+                                change.consume()
+                                val moved = change.position.x - down.position.x
+                                if (!dragging && abs(moved) > viewConfiguration.touchSlop) dragging = true
+                                if (dragging) {
+                                    val at = (start + moved / tab).coerceIn(0f, last.toFloat())
+                                    lens.follow(at)
+                                    if (at.roundToInt() != over) {
+                                        over = at.roundToInt()
+                                        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                                    }
+                                }
+                            }
+                        } finally {
+                            if (chosen) select(over) else lens.settle(latestSelected.coerceAtLeast(0))
                         }
                     }
-                    .glassDrop(drop),
-            )
-            Row(modifier = Modifier.fillMaxSize()) {
-                items.forEachIndexed { index, item ->
-                    BottomBarTab(
-                        item = item,
-                        selected = index == selectedIndex,
-                        onClick = {
-                            if (index != selectedIndex) {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                            }
-                            onSelect(index)
-                        },
-                        compact = compact,
-                        // How much this icon sits under the lifted drop: it is magnified a
-                        // little, as if seen through the glass.
-                        lens = {
-                            val centre = (drop.left.value + drop.right.value) / 2f
-                            (1f - abs(index - centre)).coerceIn(0f, 1f) * drop.lift.value.coerceAtLeast(0f)
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            // Only Home is left in the circle: the other tabs fade out.
-                            .then(if (index == 0) Modifier else Modifier.graphicsLayer { alpha = fadeWithPill(pill) }),
-                    )
+                },
+        ) {
+            // Everything below is remembered: choosing a tab happens in the same frame as
+            // building its page, so the bar must have next to nothing to redo then.
+            val density = LocalDensity.current
+            // Read only while drawing, so the whole animation never recomposes the bar.
+            val frame = remember(density, fullWidth, items.size, compact, pill) {
+                {
+                    with(density) {
+                        val inset = LiquidLens.INSET.dp.toPx()
+                        LiquidLens.frame(
+                            position = lens.position.value,
+                            lift = lens.lift.value,
+                            speed = lens.position.velocity,
+                            tab = (fullWidth.toPx() - inset * 2f) / items.size,
+                            inset = inset,
+                            barHeight = (MelodixChrome.TabBarHeight - TabBarShrink * compact()).toPx(),
+                            fold = pill().coerceIn(0f, 1f),
+                        )
+                    }
                 }
             }
+            val lensAlpha = remember(pill) {
+                Modifier.graphicsLayer { alpha = if (latestSelected == 0) 1f else fadeWithPill(pill) }
+            }
+            val latestSelect by rememberUpdatedState(select)
+            val tabs = remember(items) { items }
+
+            Box(Modifier.matchParentSize().then(remember(frame, lensAlpha) { lensAlpha.lensRest(frame) }))
+            // The tabs, with a hole where the lens is...
+            Row(remember(frame) { Modifier.fillMaxSize().lensHole(frame).padding(horizontal = LiquidLens.INSET.dp) }) {
+                tabs.forEachIndexed { index, item ->
+                    val interaction = remember { MutableInteractionSource() }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            // Only Home is left in the circle: the other tabs fade out.
+                            .then(if (index == 0) Modifier else Modifier.graphicsLayer { alpha = fadeWithPill(pill) })
+                            // Touches are the bar's (above); this serves TalkBack, keyboards
+                            // and the folded circle.
+                            .clickable(interactionSource = interaction, indication = null, role = Role.Tab) { latestSelect(index) }
+                            .semantics { this.selected = index == selectedIndex }
+                            .testTag(item.testTag),
+                    ) {
+                        BottomBarTab(item, item.icon, MaterialTheme.colorScheme.onSurface, compact)
+                    }
+                }
+            }
+            // ...and the same tabs in the accent colour, seen only through the lens.
+            AccentTabs(tabs, compact, Modifier.matchParentSize().then(lensAlpha).throughLens(frame))
+            Box(Modifier.matchParentSize().then(remember(frame) { Modifier.lensRim(frame) }))
         }
     }
 }
 
-/** Lifted, the drop is this much wider... */
-private const val LiftWide = 0.08f
+/** Every tab in the accent colour, for the lens to show. */
+@Composable
+private fun AccentTabs(items: List<BottomBarItem>, compact: () -> Float, modifier: Modifier) {
+    Row(modifier.padding(horizontal = LiquidLens.INSET.dp).clearAndSetSemantics {}) {
+        items.forEach { item ->
+            BottomBarTab(item, item.selectedIcon, MaterialTheme.colorScheme.primary, compact, Modifier.weight(1f))
+        }
+    }
+}
 
-/** ...and this much taller, so it swells a little past the bar. */
-private const val LiftTall = 0.34f
+/** From the bar's edge to the middle of its first or last tab, for a bar [barWidth] wide. */
+fun tabCentreFromEdge(barWidth: Dp, tabs: Int): Dp = LiquidLens.INSET.dp + (barWidth - LiquidLens.INSET.dp * 2) / tabs / 2
+
+/** How much the bar swells while it is touched. */
+private const val BarSwell = 0.035f
 
 /** The glass's outline while it folds into the circle, in the tab layer's own space. */
 private class GlassCut(private val left: Float, private val width: Float) : Shape {
@@ -217,64 +275,23 @@ private class GlassCut(private val left: Float, private val width: Float) : Shap
         Outline.Rounded(RoundRect(left, 0f, left + width, size.height, CornerRadius(size.height / 2f)))
 }
 
-/** How much an icon is magnified when right under the lifted drop. */
-private const val LensZoom = 0.16f
-
 /** Fully there at 0, gone a little after half way to the circle. */
 private fun fadeWithPill(pill: () -> Float): Float = (1f - pill() * 1.7f).coerceIn(0f, 1f)
 
 @Composable
 private fun BottomBarTab(
     item: BottomBarItem,
-    selected: Boolean,
-    onClick: () -> Unit,
+    icon: ImageVector,
+    tint: Color,
     compact: () -> Float,
-    lens: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val tint by animateColorAsState(
-        targetValue = if (selected) colors.onSurface else colors.onSurface.copy(alpha = 0.82f),
-        animationSpec = MelodixTheme.motion.effects(),
-        label = "tabTint",
-    )
-    val interaction = remember { MutableInteractionSource() }
-    // When a tab becomes the selected one its icon gives a small squash and pop, as the
-    // drop lands on it. Not on first show, and not with reduce motion.
-    val pop = remember { Animatable(1f) }
-    val wasSelected = remember { booleanArrayOf(selected) }
-    val reduced = MelodixTheme.motion.reduced
-    LaunchedEffect(selected) {
-        val becameSelected = selected && !wasSelected[0]
-        wasSelected[0] = selected
-        if (becameSelected && !reduced) {
-            pop.snapTo(0.82f)
-            pop.animateTo(1f, spring(dampingRatio = 0.45f, stiffness = 420f))
-        }
-    }
     Column(
-        modifier = modifier
-            .fillMaxHeight()
-            .pressScale(interaction)
-            .clip(RoundedCornerShape(28.dp))
-            .clickable(interactionSource = interaction, indication = null, role = Role.Tab, onClick = onClick)
-            .semantics { this.selected = selected }
-            .testTag(item.testTag),
+        modifier = modifier.fillMaxSize(),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Icon(
-            imageVector = if (selected) item.selectedIcon else item.icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier
-                .size(26.dp)
-                .graphicsLayer {
-                    val scale = pop.value * (1f + LensZoom * lens())
-                    scaleX = scale
-                    scaleY = scale
-                },
-        )
+        Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(26.dp))
         Text(
             text = item.label,
             style = MaterialTheme.typography.labelMedium,

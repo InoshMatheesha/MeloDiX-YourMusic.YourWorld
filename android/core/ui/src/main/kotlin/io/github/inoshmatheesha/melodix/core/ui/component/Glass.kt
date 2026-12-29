@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
@@ -40,34 +41,36 @@ fun GlassSurface(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val glass = MelodixTheme.glass
-    val hazeState = LocalHazeState.current
     val tint = if (thick) glass.thickTint else glass.tint
-
-    val backdrop = if (blurBackdrop && hazeState != null) {
-        // The style block is re-read on every draw, so pausing blur (glass.blurActive)
-        // only redraws, it never recomposes.
-        val style = remember(glass, tint) {
-            HazeBlurStyle {
-                blurEnabled(glass.blurActive)
-                blurRadius(glass.blurRadius)
-                noiseFactor(0.04f)
-                colorEffects(listOf(HazeColorEffect.tint(tint)))
-                fallbackColorEffect(HazeColorEffect.tint(glass.solidTint))
-            }
-        }
-        Modifier.hazeBlur(input = HazeInput.Sources(hazeState), style = style)
-    } else {
-        Modifier.background(glass.solidTint)
-    }
 
     Box(
         modifier = modifier
             .clip(shape)
-            .then(backdrop)
+            .glassBackdrop(tint, blurBackdrop)
             .background(glass.highlight)
             .border(width = 0.75.dp, color = glass.edge, shape = shape),
         content = content,
     )
+}
+
+/** What shows through glass: the page behind it, blurred and tinted (or just a solid tint). */
+@Composable
+internal fun Modifier.glassBackdrop(tint: Color, blurBackdrop: Boolean = true): Modifier {
+    val glass = MelodixTheme.glass
+    val hazeState = LocalHazeState.current
+    if (!blurBackdrop || hazeState == null) return background(glass.solidTint)
+    // The style block is re-read on every draw, so pausing blur (glass.blurActive)
+    // only redraws, it never recomposes.
+    val style = remember(glass, tint) {
+        HazeBlurStyle {
+            blurEnabled(glass.blurActive)
+            blurRadius(glass.blurRadius)
+            noiseFactor(0.04f)
+            colorEffects(listOf(HazeColorEffect.tint(tint)))
+            fallbackColorEffect(HazeColorEffect.tint(glass.solidTint))
+        }
+    }
+    return hazeBlur(input = HazeInput.Sources(hazeState), style = style)
 }
 
 /**
