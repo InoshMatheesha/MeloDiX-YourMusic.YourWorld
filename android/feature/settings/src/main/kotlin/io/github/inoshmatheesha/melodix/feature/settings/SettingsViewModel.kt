@@ -11,9 +11,13 @@ import io.github.inoshmatheesha.melodix.core.data.storage.CacheCleaner
 import io.github.inoshmatheesha.melodix.core.data.update.AppUpdates
 import io.github.inoshmatheesha.melodix.core.data.update.UpdateState
 import io.github.inoshmatheesha.melodix.core.model.AppSettings
+import io.github.inoshmatheesha.melodix.core.player.PlayerConnection
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -24,12 +28,18 @@ class SettingsViewModel @Inject constructor(
     private val repository: SettingsRepository,
     private val cache: CacheCleaner,
     updates: AppUpdates,
+    player: PlayerConnection,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
 
     /** Shown next to Updates when a new version was found. */
     val update: StateFlow<UpdateState> = updates.state
+
+    /** The cover of the song in the player, for the bass pulse's little preview. */
+    val artwork: StateFlow<String?> = player.state
+        .map { it.track?.artworkUrl }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), player.state.value.track?.artworkUrl)
 
     fun update(change: (AppSettings) -> AppSettings) = repository.update(change)
 

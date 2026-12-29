@@ -33,7 +33,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,7 +57,6 @@ import io.github.inoshmatheesha.melodix.core.ui.component.SegmentedPills
 import io.github.inoshmatheesha.melodix.core.ui.theme.LocalBottomChromePadding
 import io.github.inoshmatheesha.melodix.core.ui.theme.LocalTopChromePadding
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
-import kotlin.math.roundToInt
 
 @Composable
 internal fun SettingsRoute(
@@ -70,10 +68,12 @@ internal fun SettingsRoute(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val cacheBytes by viewModel.cacheBytes.collectAsStateWithLifecycle()
     val cleared by viewModel.cleared.collectAsStateWithLifecycle()
+    val artwork by viewModel.artwork.collectAsStateWithLifecycle()
     val update by viewModel.update.collectAsStateWithLifecycle()
     SettingsScreen(
         versionName = versionName,
         settings = settings,
+        artwork = artwork,
         onChange = viewModel::update,
         cacheBytes = cacheBytes,
         cacheCleared = cleared,
@@ -97,6 +97,7 @@ internal fun SettingsRoute(
 internal fun SettingsScreen(
     versionName: String,
     settings: AppSettings,
+    artwork: String?,
     onChange: ((AppSettings) -> AppSettings) -> Unit,
     cacheBytes: Long?,
     cacheCleared: Boolean,
@@ -174,16 +175,10 @@ internal fun SettingsScreen(
                     enter = expandVertically(MelodixTheme.motion.spatial()) + fadeIn(),
                     exit = shrinkVertically(MelodixTheme.motion.spatial()) + fadeOut(),
                 ) {
-                    // Moves freely while dragging; saved when the finger lifts.
-                    var strength by remember(settings.pulseStrength) { mutableFloatStateOf(settings.pulseStrength) }
-                    SliderRow(
-                        title = stringResource(R.string.settings_pulse_strength),
-                        valueText = stringResource(R.string.settings_percent, (strength * 100).roundToInt()),
-                        value = strength,
-                        onValueChange = { strength = it },
-                        onValueChangeFinished = { onChange { it.copy(pulseStrength = strength) } },
-                        valueRange = 0.1f..1f,
-                        tag = "settings_pulse_strength",
+                    PulseStrengthRow(
+                        strength = settings.pulseStrength,
+                        artwork = artwork,
+                        onChange = { new -> onChange { it.copy(pulseStrength = new) } },
                     )
                 }
             }
@@ -219,17 +214,11 @@ internal fun SettingsScreen(
                     title = stringResource(R.string.settings_crossfade),
                     subtitle = stringResource(R.string.settings_crossfade_subtitle),
                     icon = Icons.Rounded.SwapHoriz,
+                    contentStart = 14.dp,
                 ) {
-                    var seconds by remember(settings.crossfadeSeconds) { mutableFloatStateOf(settings.crossfadeSeconds.toFloat()) }
-                    val whole = seconds.roundToInt()
-                    InlineSlider(
-                        valueText = if (whole == 0) stringResource(R.string.settings_crossfade_off) else stringResource(R.string.settings_seconds, whole),
-                        value = seconds,
-                        onValueChange = { seconds = it },
-                        onValueChangeFinished = { onChange { it.copy(crossfadeSeconds = seconds.roundToInt()) } },
-                        valueRange = 0f..AppSettings.MAX_CROSSFADE_SECONDS.toFloat(),
-                        steps = AppSettings.MAX_CROSSFADE_SECONDS - 1,
-                        tag = "settings_crossfade",
+                    CrossfadePicture(
+                        seconds = settings.crossfadeSeconds,
+                        onChange = { new -> onChange { it.copy(crossfadeSeconds = new) } },
                     )
                 }
                 GroupDivider()

@@ -1,12 +1,22 @@
 package io.github.inoshmatheesha.melodix
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +74,32 @@ class AppShellTest {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithTag("screen_home").assertIsDisplayed()
     }
+
+    @Test
+    fun crossfadeIsSetByDraggingThePicture() {
+        compose.onNodeWithTag("tab_more").performClick()
+        compose.onNodeWithTag("more_settings").performClick()
+        // Down to the last row, so the picture is clear of the tab bar.
+        compose.onNodeWithTag("screen_settings").performScrollToNode(hasTestTag("settings_updates"))
+        val picture = compose.onNodeWithTag("settings_crossfade")
+        val before = picture.seconds()
+        try {
+            // A tap at the far left is Off, a drag to the far right the longest overlap.
+            picture.performTouchInput { click(percentOffset(0.05f, 0.5f)) }
+            assertEquals(0f, picture.seconds(), 0f)
+            picture.performTouchInput { swipe(percentOffset(0.15f, 0.5f), percentOffset(0.97f, 0.5f), durationMillis = 400) }
+            assertEquals(12f, picture.seconds(), 0f)
+            // Up and down scrolls the page and leaves it alone.
+            picture.performTouchInput { swipe(percentOffset(0.4f, 0.9f), percentOffset(0.4f, -1f), durationMillis = 300) }
+            assertEquals(12f, picture.seconds(), 0f)
+        } finally {
+            picture.performSemanticsAction(SemanticsActions.SetProgress) { it(before) }
+        }
+        assertEquals(before, picture.seconds(), 0f)
+    }
+
+    private fun SemanticsNodeInteraction.seconds(): Float =
+        fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current
 
     @Test
     fun likedSongsTileOpensLiked() {

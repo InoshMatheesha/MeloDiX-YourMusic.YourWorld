@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -20,7 +19,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -36,8 +34,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.inoshmatheesha.melodix.core.model.Accent
 import io.github.inoshmatheesha.melodix.core.ui.component.IconTile
@@ -71,70 +69,13 @@ internal fun SwitchRow(
     }
 }
 
-/** A slider with its title and current value, under the row above it. */
-@Composable
-internal fun SliderRow(
-    title: String,
-    valueText: String,
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    tag: String,
-    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
-    steps: Int = 0,
-    onValueChangeFinished: (() -> Unit)? = null,
-) {
-    Column(modifier = Modifier.fillMaxWidth().padding(start = TEXT_START, end = 18.dp, top = 6.dp, bottom = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
-            Text(valueText, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
-        }
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            steps = steps,
-            onValueChangeFinished = onValueChangeFinished,
-            modifier = Modifier.fillMaxWidth().testTag(tag),
-        )
-    }
-}
-
-/** A slider with its value at the right (inside a [BlockRow]). */
-@Composable
-internal fun InlineSlider(
-    valueText: String,
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    tag: String,
-    valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
-    steps: Int = 0,
-    onValueChangeFinished: (() -> Unit)? = null,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Slider(
-            value = value,
-            onValueChange = onValueChange,
-            valueRange = valueRange,
-            steps = steps,
-            onValueChangeFinished = onValueChangeFinished,
-            modifier = Modifier.weight(1f).testTag(tag),
-        )
-        Text(
-            valueText,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-            textAlign = TextAlign.End,
-            modifier = Modifier.widthIn(min = 52.dp),
-        )
-    }
-}
-
 /** A title and subtitle above a full-width control (a choice of pills, colours, ...). */
 @Composable
 internal fun BlockRow(
     title: String,
     icon: ImageVector,
     subtitle: String? = null,
+    contentStart: Dp = TEXT_START,
     content: @Composable () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
@@ -146,7 +87,7 @@ internal fun BlockRow(
             IconTile(icon = icon)
             RowText(title, subtitle, Modifier.weight(1f))
         }
-        Box(modifier = Modifier.padding(start = TEXT_START, end = 14.dp, top = 10.dp)) { content() }
+        Box(modifier = Modifier.padding(start = contentStart, end = 14.dp, top = 10.dp)) { content() }
     }
 }
 

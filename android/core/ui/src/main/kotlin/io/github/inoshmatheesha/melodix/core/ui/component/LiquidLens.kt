@@ -87,11 +87,19 @@ internal object LiquidLens {
         )
     }
 
-    data class Frame(val centerX: Float, val centerY: Float, val halfWidth: Float, val halfHeight: Float, val lift: Float) {
+    /** @property magnify how much bigger things look under it when lifted. */
+    data class Frame(
+        val centerX: Float,
+        val centerY: Float,
+        val halfWidth: Float,
+        val halfHeight: Float,
+        val lift: Float,
+        val magnify: Float = ZOOM,
+    ) {
         val topLeft get() = Offset(centerX - halfWidth, centerY - halfHeight)
         val size get() = Size(halfWidth * 2f, halfHeight * 2f)
         val corner get() = CornerRadius(minOf(halfWidth, halfHeight))
-        val zoom get() = 1f + (ZOOM - 1f) * lift
+        val zoom get() = 1f + (magnify - 1f) * lift
     }
 }
 
