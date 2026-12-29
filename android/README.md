@@ -51,14 +51,16 @@ core/data           settings (SharedPreferences), the updater, the old-app impor
 core/player         Media3 ExoPlayer in a MediaSessionService (background play, notification,
                     autoplay radio, offline files first) + PlayerConnection, the app's handle
                     on it; BassMeter (the bass of the app's own audio, for the cover pulse);
-                    Crossfader (songs overlap at the change, each still plays to its end)
+                    Crossfader (songs overlap at the change, each still plays to its end),
+                    SleepTimer (stops at a time after a soft fade, or at the end of the song)
 core/sources        MusicSource interface; YouTube Music (main) and SoundCloud (fallback)
                     through NewPipe Extractor; stream-link cache; original-first ranking;
                     the shared OkHttp client
 feature/home        Home
 feature/search      Search: suggestions, recent searches, results (All / Songs / Artists / Albums)
 feature/player      Now Playing (the cover pulses with the bass; lyrics on/off, big cover when off; progress line, volume gauge, like,
-                    synced lyrics that fill line by line, scroll along and seek on tap) and the queue
+                    synced lyrics that fill line by line, scroll along and seek on tap), Sound (every
+                    preset is a record to swipe to, or an own mix), Sleep timer (a moon dial) and the queue
                     (drag to reorder, swipe to remove), as a card in Now Playing and as the Queue page
 feature/library     Liked, Playlists (create, rename, delete, reorder), a playlist's page,
                     Local files, Downloads, Albums, History, Artists, and the song menu

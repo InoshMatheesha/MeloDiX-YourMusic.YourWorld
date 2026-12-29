@@ -81,30 +81,27 @@ data class SoundMix(
     }
 }
 
-/** The four pages of presets. */
-enum class SoundGroup { Vibe, Space, Tone, Tempo }
+/** The ready-made sounds, in the order they are shown. The names are saved: do not rename them. */
+enum class SoundPreset(val mix: SoundMix) {
+    Slowed(SoundMix(speed = 0.85f, bass = 2f)),
+    SlowedReverb(SoundMix(speed = 0.82f, bass = 3f, treble = -1.5f, reverb = 0.5f)),
+    SpedUp(SoundMix(speed = 1.15f)),
+    Nightcore(SoundMix(speed = 1.27f, bass = 2f, treble = 2f)),
 
-/** The ready-made sounds, four in each group. The names are saved: do not rename them. */
-enum class SoundPreset(val group: SoundGroup, val mix: SoundMix) {
-    Slowed(SoundGroup.Vibe, SoundMix(speed = 0.85f, bass = 2f)),
-    SlowedReverb(SoundGroup.Vibe, SoundMix(speed = 0.82f, bass = 3f, treble = -1.5f, reverb = 0.5f)),
-    SpedUp(SoundGroup.Vibe, SoundMix(speed = 1.15f)),
-    Nightcore(SoundGroup.Vibe, SoundMix(speed = 1.27f, bass = 2f, treble = 2f)),
+    Orbit(SoundMix(orbit = 1f, reverb = 0.22f)),
+    ConcertHall(SoundMix(reverb = 0.65f, treble = 1.5f)),
+    Dreamy(SoundMix(speed = 0.94f, treble = 2f, reverb = 0.5f, echo = 0.35f)),
+    NextRoom(SoundMix(bass = 3f, reverb = 0.2f, muffle = 0.85f)),
 
-    Orbit(SoundGroup.Space, SoundMix(orbit = 1f, reverb = 0.22f)),
-    ConcertHall(SoundGroup.Space, SoundMix(reverb = 0.65f, treble = 1.5f)),
-    Dreamy(SoundGroup.Space, SoundMix(speed = 0.94f, treble = 2f, reverb = 0.5f, echo = 0.35f)),
-    NextRoom(SoundGroup.Space, SoundMix(bass = 3f, reverb = 0.2f, muffle = 0.85f)),
+    DeepBass(SoundMix(bass = 9f, treble = 1f)),
+    ClearVoice(SoundMix(bass = -3f, treble = 1.5f, voice = 5f)),
+    LoFi(SoundMix(speed = 0.96f, bass = 2f, reverb = 0.12f, muffle = 0.4f, tape = 0.7f)),
+    Karaoke(SoundMix(reverb = 0.1f, lessVocals = 1f)),
 
-    DeepBass(SoundGroup.Tone, SoundMix(bass = 9f, treble = 1f)),
-    ClearVoice(SoundGroup.Tone, SoundMix(bass = -3f, treble = 1.5f, voice = 5f)),
-    LoFi(SoundGroup.Tone, SoundMix(speed = 0.96f, bass = 2f, reverb = 0.12f, muffle = 0.4f, tape = 0.7f)),
-    Karaoke(SoundGroup.Tone, SoundMix(reverb = 0.1f, lessVocals = 1f)),
-
-    Practice(SoundGroup.Tempo, SoundMix(tempo = 0.75f)),
-    Chill(SoundGroup.Tempo, SoundMix(tempo = 0.9f)),
-    Upbeat(SoundGroup.Tempo, SoundMix(tempo = 1.1f)),
-    Workout(SoundGroup.Tempo, SoundMix(tempo = 1.25f, bass = 4f)),
+    Practice(SoundMix(tempo = 0.75f)),
+    Chill(SoundMix(tempo = 0.9f)),
+    Upbeat(SoundMix(tempo = 1.1f)),
+    Workout(SoundMix(tempo = 1.25f, bass = 4f)),
 }
 
 /**
@@ -112,14 +109,16 @@ enum class SoundPreset(val group: SoundGroup, val mix: SoundMix) {
  *
  * @property preset the preset, or null for the user's [own] mix.
  * @property strength how much of the preset, 0..1.
+ * @property original the song as it is; the [own] mix is only kept.
  */
 data class SoundChoice(
     val preset: SoundPreset? = null,
     val strength: Float = 1f,
     val own: SoundMix = SoundMix.Original,
+    val original: Boolean = false,
 ) {
     /** Worked out once: the player asks for it all the time. */
-    val mix: SoundMix = preset?.mix?.scaled(strength) ?: own
+    val mix: SoundMix = if (original) SoundMix.Original else preset?.mix?.scaled(strength) ?: own
 
     /** Whether the music sounds any different from the original. */
     val active: Boolean = mix != SoundMix.Original

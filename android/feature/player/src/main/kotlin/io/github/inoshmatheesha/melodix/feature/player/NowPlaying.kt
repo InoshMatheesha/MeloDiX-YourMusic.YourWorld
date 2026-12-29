@@ -62,7 +62,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalFocusManager
@@ -182,6 +181,8 @@ private fun NowPlayingRoute(viewModel: PlayerViewModel, onClose: () -> Unit, onA
     val menu = LocalTrackMenu.current
     val sound by viewModel.sound.collectAsStateWithLifecycle()
     var soundOpen by rememberSaveable { mutableStateOf(false) }
+    val sleep by viewModel.sleep.collectAsStateWithLifecycle()
+    var sleepOpen by rememberSaveable { mutableStateOf(false) }
     var queueOpen by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = queueOpen) { queueOpen = false }
 
@@ -237,27 +238,28 @@ private fun NowPlayingRoute(viewModel: PlayerViewModel, onClose: () -> Unit, onA
         onLyricsRetry = viewModel::retryLyrics,
         showLyrics = settings.showLyrics,
         onShowLyrics = viewModel::setShowLyrics,
-        // Under the Sound sheet the cover rests: its wave is what moves with the music.
-        pulseStrength = if (settings.bassPulse && !soundOpen) settings.pulseStrength else 0f,
+        pulseStrength = if (settings.bassPulse) settings.pulseStrength else 0f,
         soundOn = sound.active,
         onSound = { soundOpen = true },
+        sleepLabel = sleepLabel(sleep, viewModel::sleepLeftMs),
+        onSleep = { sleepOpen = true },
     )
 
     Box(Modifier.fillMaxSize()) {
         val comparing by viewModel.comparingSound.collectAsStateWithLifecycle()
-        // The wave wears the cover's colours, light enough to read on the sheet.
-        val cover = rememberCoverColors(state.track?.artworkUrl)
-        val accent = MaterialTheme.colorScheme.primary
         SoundSheet(
             visible = soundOpen,
             choice = sound,
             comparing = comparing,
-            playing = playing,
-            level = viewModel.bassMeter::level,
-            waveFrom = cover?.main?.let { lerp(it, Color.White, 0.55f) } ?: accent,
-            waveTo = cover?.second?.let { lerp(it, Color.White, 0.55f) } ?: accent,
             actions = viewModel.soundActions,
             onDismiss = { soundOpen = false },
+        )
+        SleepSheet(
+            visible = sleepOpen,
+            sleep = sleep,
+            leftMs = viewModel::sleepLeftMs,
+            actions = viewModel.sleepActions,
+            onDismiss = { sleepOpen = false },
         )
     }
 }
@@ -314,6 +316,8 @@ internal fun NowPlayingScreen(
     pulseStrength: Float = 0.6f,
     soundOn: Boolean = false,
     onSound: () -> Unit = {},
+    sleepLabel: String? = null,
+    onSleep: () -> Unit = {},
 ) {
     val track = state.track
     val motion = MelodixTheme.motion
@@ -380,7 +384,14 @@ internal fun NowPlayingScreen(
                         modifier = Modifier.testTag("now_playing_close"),
                     )
                     Spacer(Modifier.weight(1f))
-                    // Sound presets and lyrics on / off (only on the player; the queue has its own header).
+                    // Sleep timer, sound presets and lyrics on / off (only on the player; the queue has its own header).
+                    AnimatedVisibility(visible = !queueOpen, enter = fadeIn(), exit = fadeOut()) {
+                        SleepButton(
+                            label = sleepLabel,
+                            onClick = onSleep,
+                            modifier = Modifier.padding(end = 10.dp).testTag("now_playing_sleep"),
+                        )
+                    }
                     AnimatedVisibility(visible = !queueOpen, enter = fadeIn(), exit = fadeOut()) {
                         RoundButton(
                             icon = Icons.Rounded.GraphicEq,

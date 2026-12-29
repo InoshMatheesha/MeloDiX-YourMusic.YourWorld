@@ -58,7 +58,8 @@ import javax.inject.Inject
  *
  * It also keeps the music going: it fetches the next song's link early, adds similar
  * songs when the queue runs out (autoplay), refreshes expired links, skips songs
- * that cannot be played and crossfades from one song into the next ([Crossfader]).
+ * that cannot be played, crossfades from one song into the next ([Crossfader]) and stops
+ * for the sleep timer ([SleepStopper]).
  */
 @UnstableApi
 @AndroidEntryPoint
@@ -79,6 +80,8 @@ class MelodixPlaybackService : MediaSessionService() {
     @Inject lateinit var bassMeter: BassMeter
 
     @Inject lateinit var soundSetting: SoundSetting
+
+    @Inject lateinit var sleepTimer: SleepTimer
 
     @Inject lateinit var prefs: PlaybackPrefs
 
@@ -116,7 +119,8 @@ class MelodixPlaybackService : MediaSessionService() {
             )
             .build()
         // Song only: talking in music videos is skipped, and the crossfade ends where the music does.
-        val talkSkipper = SongOnly(player, prefs, scope, nonMusicParts)
+        val sleep = SleepStopper(player, sleepTimer, scope, setLoudness = { crossfader?.loudness = it })
+        val talkSkipper = SongOnly(player, prefs, scope, nonMusicParts, stopHere = sleep::stopHere)
         songOnly = talkSkipper
         // The crossfade's second player only plays the old song's last seconds. It
         // shares the main player's audio focus (it never asks for its own).
@@ -135,6 +139,7 @@ class MelodixPlaybackService : MediaSessionService() {
             soundChanged = { soundSetting.heard() != SoundMix.Original },
             startOf = talkSkipper::startOf,
             endOf = talkSkipper::endOf,
+            endsHere = sleep::atEndOfSong,
         )
         // Speed and pitch are the player's; the other effects are in its SoundChain.
         fun setSpeed(mix: SoundMix) {
@@ -193,6 +198,7 @@ class MelodixPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         reportTime()
+        sleepTimer.cancel()
         crossfader?.release()
         songOnly?.release()
         scope.cancel()
@@ -386,8 +392,8 @@ class MelodixPlaybackService : MediaSessionService() {
                 // A station's songs belong to it, not to autoplay (the queue shows them as yours).
                 player.addMediaItems(additions.map { MediaItems.fromTrack(it, autoplay = !radio) })
                 if (ended) {
+                    // Goes on by itself, unless it was stopped meanwhile (pause, sleep timer).
                     player.seekToNextMediaItem()
-                    player.play()
                 }
             }
         }

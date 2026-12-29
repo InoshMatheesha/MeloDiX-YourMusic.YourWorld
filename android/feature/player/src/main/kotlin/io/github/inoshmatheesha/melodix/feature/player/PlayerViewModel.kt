@@ -12,6 +12,8 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import io.github.inoshmatheesha.melodix.core.player.PlayerConnection
 import io.github.inoshmatheesha.melodix.core.player.PlayerState
 import io.github.inoshmatheesha.melodix.core.player.QueueState
+import io.github.inoshmatheesha.melodix.core.player.Sleep
+import io.github.inoshmatheesha.melodix.core.player.SleepTimer
 import io.github.inoshmatheesha.melodix.core.player.SoundChoice
 import io.github.inoshmatheesha.melodix.core.player.SoundSetting
 import kotlinx.coroutines.flow.StateFlow
@@ -38,6 +40,7 @@ class PlayerViewModel @Inject constructor(
     private val lyricsRepository: LyricsRepository,
     private val settingsRepository: SettingsRepository,
     private val soundSetting: SoundSetting,
+    private val sleepTimer: SleepTimer,
     /** The bass of what is playing, for the pulsing cover. */
     val bassMeter: BassMeter,
 ) : ViewModel() {
@@ -77,10 +80,20 @@ class PlayerViewModel @Inject constructor(
     val comparingSound: StateFlow<Boolean> = soundSetting.comparing
     internal val soundActions = SoundActions(
         pick = soundSetting::pick,
+        pickOwn = soundSetting::pickOwn,
         strength = soundSetting::setStrength,
         tune = soundSetting::tune,
         reset = soundSetting::reset,
         compare = soundSetting::compare,
+    )
+
+    /** The sleep timer, and the time until it stops the music (null when no time is set). */
+    val sleep: StateFlow<Sleep> = sleepTimer.state
+    fun sleepLeftMs(): Long? = sleepTimer.leftMs()
+    internal val sleepActions = SleepActions(
+        start = sleepTimer::start,
+        startEndOfSong = sleepTimer::startEndOfSong,
+        cancel = sleepTimer::cancel,
     )
 
     /** Lyrics on or off, the bass pulse and its strength (Settings, or the lyrics button). */

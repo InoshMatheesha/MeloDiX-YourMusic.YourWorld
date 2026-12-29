@@ -48,7 +48,20 @@ internal class Crossfader(
     private val startOf: (mediaId: String) -> Long = { 0L },
     /** Where the current song's music ends (before talking at the end, see [SongOnly]). */
     private val endOf: (mediaId: String, durationMs: Long) -> Long = { _, durationMs -> durationMs },
+    /** Whether the music stops after this song (see [SleepStopper]): then nothing fades in. */
+    private val endsHere: () -> Boolean = { false },
 ) {
+    /** How loud both players are together, 0..1: the sleep timer turns it down. */
+    var loudness = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            main.volume = mainShare * value
+            tail?.volume = tailShare * value
+        }
+    private var mainShare = 1f
+    private var tailShare = 0f
+
     private var tail: ExoPlayer? = null
     /** The song the tail was opened for. */
     private var tailFor: String? = null
@@ -108,7 +121,8 @@ internal class Crossfader(
                 delay(
                     when {
                         handOverStep > 0 -> HAND_OVER_STEP_MS
-                        fading || tailRuns -> FADE_STEP_MS
+                        // Also while the tail waits for the main player to get to it.
+                        fading || tail != null -> FADE_STEP_MS
                         else -> CHECK_MS
                     },
                 )
@@ -124,7 +138,7 @@ internal class Crossfader(
     fun release() {
         watch?.cancel()
         dropTail()
-        main.volume = 1f
+        share(main = 1f)
     }
 
     private fun tick() {
@@ -135,7 +149,8 @@ internal class Crossfader(
         val fade = CrossfadeRules.fadeMsFor(prefs.crossfadeMs(), duration)
         val canFade = fade > 0 &&
             main.repeatMode != Player.REPEAT_MODE_ONE &&
-            main.hasNextMediaItem()
+            main.hasNextMediaItem() &&
+            !endsHere()
         if (!canFade) return dropTail()
         // In time to listen: a slowed song takes longer to get to its end.
         val speed = main.playbackParameters.speed
@@ -158,6 +173,7 @@ internal class Crossfader(
         dropTail()
         val item = main.currentMediaItem ?: return
         tailPlace = SongPlace()
+        tailShare = 0f
         tail = makeTail(tailPlace).apply {
             volume = 0f
             playbackParameters = main.playbackParameters
@@ -182,7 +198,7 @@ internal class Crossfader(
             when {
                 // The main player went past while the tail was loading: wait further on.
                 ahead < 0 -> t.seekTo(main.currentPosition + REOPEN_AHEAD_MS)
-                ahead <= CHECK_MS -> {
+                ahead <= START_WITHIN_MS -> {
                     t.play()
                     tailRuns = true
                 }
@@ -276,8 +292,7 @@ internal class Crossfader(
     private fun handOver(t: ExoPlayer, fade: Long) {
         handOverStep++
         val share = (handOverStep / HAND_OVER_STEPS.toFloat()).coerceAtMost(1f)
-        main.volume = 1f - share
-        t.volume = share
+        share(main = 1f - share, tail = share)
         // One step more, so the last change of volume is heard before the main player moves on.
         if (handOverStep <= HAND_OVER_STEPS) return
         handOverStep = 0
@@ -294,13 +309,12 @@ internal class Crossfader(
         val progress = (SystemClock.elapsedRealtime() - fadeStartedAt).toFloat() / fadeMs
         val t = tail
         if (progress >= 1f || t == null || t.playbackState == Player.STATE_ENDED) return finish()
-        main.volume = CrossfadeRules.fadeIn(progress)
-        t.volume = CrossfadeRules.fadeOut(progress)
+        share(main = CrossfadeRules.fadeIn(progress), tail = CrossfadeRules.fadeOut(progress))
     }
 
     private fun finish() {
         fading = false
-        main.volume = 1f
+        share(main = 1f)
         dropTail()
     }
 
@@ -315,13 +329,26 @@ internal class Crossfader(
         mainPlace.listening = false
         if (handOverStep > 0) {
             handOverStep = 0
-            main.volume = 1f
+            share(main = 1f)
         }
+    }
+
+    private fun share(main: Float, tail: Float = 0f) {
+        mainShare = main
+        tailShare = tail
+        this.main.volume = main * loudness
+        this.tail?.volume = tail * loudness
     }
 
     private companion object {
         const val TAG = "MelodixCrossfade"
         const val CHECK_MS = 200L
+        /**
+         * The tail starts when the main player is this close to it. Wider than the steps a
+         * player's position moves in (a quarter of a second on some devices), or the position
+         * can jump over it again and again. The two are lined up exactly after that.
+         */
+        const val START_WITHIN_MS = 350L
         const val FADE_STEP_MS = 30L
         /** How far ahead of the main player the tail waits when it could not be there in time. */
         const val REOPEN_AHEAD_MS = 1_000L

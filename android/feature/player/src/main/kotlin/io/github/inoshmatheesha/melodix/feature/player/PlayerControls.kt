@@ -84,8 +84,8 @@ import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
 import kotlin.math.roundToInt
 
 /** Soft white fill of the round player buttons. */
-private val ButtonFill = Color.White.copy(alpha = 0.10f)
-private val ButtonEdge = Color.White.copy(alpha = 0.10f)
+internal val ButtonFill = Color.White.copy(alpha = 0.10f)
+internal val ButtonEdge = Color.White.copy(alpha = 0.10f)
 
 /**
  * Previous, play/pause and next. Play is the big rounded pill in the accent colour,

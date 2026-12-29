@@ -35,6 +35,8 @@ internal class SongOnly(
     private val prefs: PlaybackPrefs,
     private val scope: CoroutineScope,
     private val parts: NonMusicParts,
+    /** Asked when the music is over: true when it stops there (see [SleepStopper]). */
+    private val stopHere: () -> Boolean = { false },
 ) {
     private val asking = HashSet<String>()
     /** When a lookup last got no answer (offline), so it is not asked at every player event. */
@@ -144,6 +146,7 @@ internal class SongOnly(
 
     /** What the end of the song would do, minus the talking. */
     private fun moveOn(durationMs: Long) {
+        if (stopHere()) return
         val next = player.nextMediaItemIndex
         when {
             player.repeatMode == Player.REPEAT_MODE_ONE ->

@@ -60,11 +60,9 @@
     <string name="sound_compare">Hold to hear the original</string>
     <string name="sound_original">Original</string>
     <string name="sound_own">Your mix</string>
-    <string name="sound_vibe">Vibe</string>
-    <string name="sound_space">Space</string>
-    <string name="sound_tone">Tone</string>
+    <string name="sound_original_line">The song as it was made</string>
+    <string name="sound_own_line">Made by you</string>
     <string name="sound_tempo">Tempo</string>
-    <string name="sound_yours">Yours</string>
     <string name="sound_slowed">Slowed</string>
     <string name="sound_slowed_reverb">Slowed + reverb</string>
     <string name="sound_sped_up">Sped up</string>
@@ -81,6 +79,22 @@
     <string name="sound_chill">Chill</string>
     <string name="sound_upbeat">Upbeat</string>
     <string name="sound_workout">Workout</string>
+    <string name="sound_slowed_line">Slower and lower</string>
+    <string name="sound_slowed_reverb_line">Slow, with a long soft echo</string>
+    <string name="sound_sped_up_line">Quicker and brighter</string>
+    <string name="sound_nightcore_line">Fast with a high voice</string>
+    <string name="sound_orbit_line">Moves around your head</string>
+    <string name="sound_concert_hall_line">Big room, far walls</string>
+    <string name="sound_dreamy_line">Soft and floating</string>
+    <string name="sound_next_room_line">Like a party next door</string>
+    <string name="sound_deep_bass_line">More low end</string>
+    <string name="sound_clear_voice_line">The singer in front</string>
+    <string name="sound_lofi_line">Warm old tape</string>
+    <string name="sound_karaoke_line">Less voice, you sing</string>
+    <string name="sound_practice_line">Slower, same key</string>
+    <string name="sound_chill_line">A little slower</string>
+    <string name="sound_upbeat_line">A little faster</string>
+    <string name="sound_workout_line">Fast with strong bass</string>
     <string name="sound_strength">Strength</string>
     <string name="sound_speed">Speed</string>
     <string name="sound_pitch">Pitch</string>
@@ -88,4 +102,17 @@
     <string name="sound_treble">Treble</string>
     <string name="sound_reverb">Reverb</string>
     <string name="sound_echo">Echo</string>
+
+    <!-- Sleep timer -->
+    <string name="sleep_title">Sleep timer</string>
+    <string name="sleep_close">Close sleep timer</string>
+    <string name="sleep_start">Start</string>
+    <string name="sleep_cancel">Cancel timer</string>
+    <string name="sleep_this_song">End of this song</string>
+    <string name="sleep_end_of_song">End of song</string>
+    <string name="sleep_then_stops">Then it stops</string>
+    <string name="sleep_until">Until %s</string>
+    <string name="sleep_stops_at">Stops at %s</string>
+    <string name="sleep_hours">%d h</string>
+    <string name="sleep_hours_minutes">%1$d h %2$d min</string>
 </resources>
