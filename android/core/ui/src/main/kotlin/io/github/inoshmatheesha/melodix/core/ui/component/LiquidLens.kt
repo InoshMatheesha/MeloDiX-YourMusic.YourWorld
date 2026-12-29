@@ -256,12 +256,12 @@ private fun lensEffect(shader: RuntimeShader, f: LiquidLens.Frame, blur: Float):
 
 /**
  * The milky white of frosted glass, with a little of [tint] or it looks grey on a dark page.
- * Phones that cannot blur get more of it, to hide as much.
+ * Phones that cannot blur (before Android 12) get a solid knob: a sharp track would show through.
  */
 internal fun Modifier.frostVeil(frame: () -> LiquidLens.Frame, tint: Color): Modifier = drawBehind {
     val f = frame()
     if (f.lift <= SEEN) return@drawBehind
-    val (top, bottom) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.62f to 0.44f else 0.94f to 0.86f
+    val (top, bottom) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.62f to 0.44f else 1f to 1f
     val y = f.centerY - f.halfHeight
     drawRoundRect(
         Brush.verticalGradient(
