@@ -4,8 +4,7 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.os.Build
 import androidx.annotation.RequiresApi
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.FloatSpringSpec
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -36,6 +35,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 import kotlin.math.max
 
@@ -98,18 +98,16 @@ internal object LiquidLens {
 /** Where the lens is and how it moves. Positions are in tabs. */
 @Stable
 internal class LiquidLensState(start: Int, private val scope: CoroutineScope) {
-    val position = Animatable(start.toFloat())
-    val lift = Animatable(0f)
+    val position = Glide(start.toFloat(), scope)
+    val lift = Glide(0f, scope)
 
     /** Where it rests, or is on its way to. */
-    var target = start.toFloat()
-        private set
+    val target get() = position.target
     var held = false
         private set
     var reduced = false
 
-    private var moveJob: Job? = null
-    private var liftJob: Job? = null
+    private var sinkJob: Job? = null
 
     /** A finger came down on [tab]: the lens lifts at once and goes there. */
     fun press(tab: Int) {
@@ -126,38 +124,41 @@ internal class LiquidLensState(start: Int, private val scope: CoroutineScope) {
         val fromRest = !held && lift.value < 0.5f
         held = false
         val to = tab.toFloat()
-        if (reduced) {
-            move(to, Travel)
-            return
-        }
         if (fromRest) raise()
         move(to, Travel)
-        val rising = liftJob
-        liftJob = scope.launch {
+        sinkJob?.cancel()
+        sinkJob = scope.launch {
             // Even a quick tap shows the glass: up first, down only once it has arrived.
-            rising?.join()
-            snapshotFlow { abs(position.value - to) < 0.06f }.first { it }
-            lift.animateTo(0f, Sink)
+            snapshotFlow { abs(position.value - to) < 0.06f && lift.value > lift.target - 0.05f }.first { it }
+            if (reduced) lift.jumpTo(0f) else lift.to(0f, Sink)
         }
+    }
+
+    /**
+     * Waits until the lens has all but reached [tab], or [ARRIVE_MS] have gone by. Building
+     * a page can hold up a few frames: by then there is no slide left for that to interrupt.
+     */
+    suspend fun arrive(tab: Int) {
+        withTimeoutOrNull(ARRIVE_MS) { snapshotFlow { abs(position.value - tab) < 0.3f }.first { it } }
     }
 
     private fun raise() {
-        liftJob?.cancel()
-        liftJob = if (reduced) null else scope.launch { lift.animateTo(1f, Raise) }
+        sinkJob?.cancel()
+        if (!reduced) lift.to(1f, Raise)
     }
 
-    private fun move(to: Float, spec: androidx.compose.animation.core.AnimationSpec<Float>) {
-        target = to
-        moveJob?.cancel()
-        moveJob = scope.launch { if (reduced) position.snapTo(to) else position.animateTo(to, spec) }
+    private fun move(to: Float, spring: FloatSpringSpec) {
+        if (reduced) position.jumpTo(to) else position.to(to, spring)
     }
 
     private companion object {
+        const val ARRIVE_MS = 120L
+
         /** From tab to tab: about a quarter of a second, no visible bounce. */
-        val Travel = spring<Float>(dampingRatio = 0.88f, stiffness = 420f)
-        val Follow = spring<Float>(dampingRatio = 0.95f, stiffness = 1800f)
-        val Raise = spring(dampingRatio = 0.85f, stiffness = 1500f, visibilityThreshold = 0.02f)
-        val Sink = spring<Float>(dampingRatio = 1f, stiffness = 700f)
+        val Travel = FloatSpringSpec(dampingRatio = 0.88f, stiffness = 420f)
+        val Follow = FloatSpringSpec(dampingRatio = 0.95f, stiffness = 2600f)
+        val Raise = FloatSpringSpec(dampingRatio = 0.85f, stiffness = 1500f)
+        val Sink = FloatSpringSpec(dampingRatio = 1f, stiffness = 700f)
     }
 }
 

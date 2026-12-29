@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixChrome
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 /** One tab of the bottom bar. */
@@ -101,11 +102,16 @@ fun MelodixBottomBar(
     val latestSelected by rememberUpdatedState(selectedIndex)
     val latestOnSelect by rememberUpdatedState(onSelect)
     val latestPill by rememberUpdatedState(pill)
+    // The choice on its way to the page: a newer one replaces it.
+    val choosing = remember { arrayOfNulls<Job>(1) }
     val select = { index: Int ->
         lens.settle(index)
-        latestOnSelect(index)
-        scope.launch { lens.returnIfUnselected { latestSelected } }
-        Unit
+        choosing[0]?.cancel()
+        choosing[0] = scope.launch {
+            lens.arrive(index)
+            latestOnSelect(index)
+            lens.returnIfUnselected { latestSelected }
+        }
     }
     // The tabs keep their full-width layout and the glass folds around them, so Home
     // stays where it is and ends up alone in the circle.
@@ -186,7 +192,8 @@ fun MelodixBottomBar(
                                 val moved = change.position.x - down.position.x
                                 if (!dragging && abs(moved) > viewConfiguration.touchSlop) dragging = true
                                 if (dragging) {
-                                    val at = (start + moved / tab).coerceIn(0f, last.toFloat())
+                                    // Its middle goes under the finger, wherever on the tab that came down.
+                                    val at = ((change.position.x - inset) / tab - 0.5f).coerceIn(0f, last.toFloat())
                                     lens.follow(at)
                                     if (at.roundToInt() != over) {
                                         over = at.roundToInt()
