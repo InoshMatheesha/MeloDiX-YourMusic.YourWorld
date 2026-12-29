@@ -2,6 +2,7 @@ package io.github.inoshmatheesha.melodix.core.ui.component
 
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.core.FloatSpringSpec
@@ -19,15 +20,19 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
 import kotlinx.coroutines.CoroutineScope
@@ -213,12 +218,15 @@ internal fun Modifier.lensHole(frame: () -> LiquidLens.Frame): Modifier {
 /**
  * Shows this content only through the lens: enlarged, and on Android 13+ bent at the
  * edge with colour fringes, like real glass. Older phones get the enlarged part only.
+ *
+ * @param frost how much the lifted glass blurs what is under it (Android 12+). Above 0 the
+ * glass is not clear, so it needs [frostVeil] over it.
  */
 @Composable
-internal fun Modifier.throughLens(frame: () -> LiquidLens.Frame): Modifier =
+internal fun Modifier.throughLens(frame: () -> LiquidLens.Frame, frost: Dp = 0.dp): Modifier =
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         val shader = remember { RuntimeShader(LensShader) }
-        graphicsLayer { renderEffect = lensEffect(shader, frame()) }
+        graphicsLayer { renderEffect = lensEffect(shader, frame(), frost.toPx()) }
     } else {
         val path = remember { Path() }
         drawWithContent {
@@ -227,22 +235,54 @@ internal fun Modifier.throughLens(frame: () -> LiquidLens.Frame): Modifier =
             clipPath(path) {
                 scale(f.zoom, Offset(f.centerX, f.centerY)) { this@drawWithContent.drawContent() }
             }
+        }.graphicsLayer {
+            val blurs = frost > 0.dp && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && frame().lift > SEEN
+            renderEffect = if (blurs) BlurEffect(frost.toPx(), frost.toPx(), TileMode.Decal) else null
         }
     }
 
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-private fun lensEffect(shader: RuntimeShader, f: LiquidLens.Frame): androidx.compose.ui.graphics.RenderEffect {
+private fun lensEffect(shader: RuntimeShader, f: LiquidLens.Frame, blur: Float): androidx.compose.ui.graphics.RenderEffect {
     shader.setFloatUniform("center", f.centerX, f.centerY)
     shader.setFloatUniform("halfSize", f.halfWidth, f.halfHeight)
     shader.setFloatUniform("zoom", f.zoom)
     shader.setFloatUniform("lift", f.lift)
-    return RenderEffect.createRuntimeShaderEffect(shader, "content").asComposeRenderEffect()
+    val lens = RenderEffect.createRuntimeShaderEffect(shader, "content")
+    // At rest the lens is covered, so there is nothing to blur.
+    if (blur <= 0f || f.lift <= SEEN) return lens.asComposeRenderEffect()
+    val frosted = RenderEffect.createBlurEffect(blur, blur, Shader.TileMode.DECAL)
+    return RenderEffect.createChainEffect(lens, frosted).asComposeRenderEffect()
 }
 
-/** The bright edge of the lifted glass, a little blue on one side and warm on the other. */
-internal fun Modifier.lensRim(frame: () -> LiquidLens.Frame): Modifier = drawBehind {
+/**
+ * The milky white of frosted glass, with a little of [tint] or it looks grey on a dark page.
+ * Phones that cannot blur get more of it, to hide as much.
+ */
+internal fun Modifier.frostVeil(frame: () -> LiquidLens.Frame, tint: Color): Modifier = drawBehind {
     val f = frame()
-    if (f.lift <= 0.01f) return@drawBehind
+    if (f.lift <= SEEN) return@drawBehind
+    val (top, bottom) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.62f to 0.44f else 0.94f to 0.86f
+    val y = f.centerY - f.halfHeight
+    drawRoundRect(
+        Brush.verticalGradient(
+            listOf(
+                lerp(Color.White, tint, 0.3f).copy(alpha = top * f.lift),
+                lerp(Color.White, tint, 0.6f).copy(alpha = bottom * f.lift),
+            ),
+            startY = y,
+            endY = y + f.size.height,
+        ),
+        f.topLeft, f.size, f.corner,
+    )
+}
+
+/** Lifted less than this, the glass cannot be seen yet. */
+private const val SEEN = 0.01f
+
+/** The bright edge of the lifted glass; with [fringe] a little blue on one side and warm on the other. */
+internal fun Modifier.lensRim(frame: () -> LiquidLens.Frame, fringe: Boolean = true): Modifier = drawBehind {
+    val f = frame()
+    if (f.lift <= SEEN) return@drawBehind
     val left = f.centerX - f.halfWidth
     val top = f.centerY - f.halfHeight
     drawRoundRect(
@@ -257,6 +297,7 @@ internal fun Modifier.lensRim(frame: () -> LiquidLens.Frame): Modifier = drawBeh
         topLeft = f.topLeft, size = f.size, cornerRadius = f.corner,
         style = Stroke(1.dp.toPx()),
     )
+    if (!fringe) return@drawBehind
     drawRoundRect(
         brush = Brush.horizontalGradient(
             0f to Color(0xFF5AA8FF).copy(alpha = 0.26f * f.lift),

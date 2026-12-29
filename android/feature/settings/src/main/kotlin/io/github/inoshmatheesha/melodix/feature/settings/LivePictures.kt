@@ -92,7 +92,7 @@ internal fun CrossfadePicture(seconds: Int, onChange: (Int) -> Unit) {
             ends = PictureEnds,
             knob = DpSize(26.dp, 26.dp),
             lifted = 1.7f,
-            zoom = 1.35f,
+            zoom = 1.1f,
             grip = true,
             modifier = Modifier.fillMaxWidth().height(76.dp).testTag("settings_crossfade"),
         ) {

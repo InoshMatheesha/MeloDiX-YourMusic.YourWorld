@@ -188,8 +188,8 @@ fun rememberSlideState(value: Float, valueRange: ClosedFloatingPointRange<Float>
 }
 
 /**
- * Something to slide over: [content] with a white knob on it that lifts into clear glass
- * under the finger (the tab bar's lens), enlarging and bending what is below it.
+ * Something to slide over: [content] with a white knob on it that lifts into frosted glass
+ * under the finger (the tab bar's lens, but blurred): the colours below it glow through softly.
  * Up and down still scrolls the page.
  *
  * @param stops how many steps there are from end to end; each one ticks under the finger.
@@ -214,13 +214,14 @@ fun GlassSlide(
     ends: SlideEnds = SlideEnds(),
     knob: DpSize = DpSize(44.dp, 28.dp),
     lifted: Float = 1.38f,
-    zoom: Float = 1.6f,
+    zoom: Float = 2.2f,
     grip: Boolean = false,
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
+    val tint = MaterialTheme.colorScheme.primary
     var size by remember { mutableStateOf(IntSize.Zero) }
     val latestValue by rememberUpdatedState(value)
     val latestChange by rememberUpdatedState(onValueChange)
@@ -334,9 +335,8 @@ fun GlassSlide(
             },
     ) {
         Box(Modifier.matchParentSize().lensHole(frame)) { content() }
-        Box(Modifier.matchParentSize().then(remember(frame) { Modifier.glassBody(frame) }))
-        Box(Modifier.matchParentSize().throughLens(frame).clearAndSetSemantics {}) { content() }
-        Box(Modifier.matchParentSize().then(remember(frame) { Modifier.lensRim(frame) }))
+        Box(Modifier.matchParentSize().throughLens(frame, Frost).clearAndSetSemantics {}) { content() }
+        Box(Modifier.matchParentSize().then(remember(frame, tint) { Modifier.frostVeil(frame, tint).lensRim(frame, fringe = false) }))
         Knob(knob, grip, frame)
     }
 }
@@ -370,12 +370,6 @@ private fun Knob(knob: DpSize, grip: Boolean, frame: () -> LiquidLens.Frame) {
                 }
             },
     )
-}
-
-/** A breath of white, so the glass also shows where there is nothing under it. */
-private fun Modifier.glassBody(frame: () -> LiquidLens.Frame): Modifier = drawBehind {
-    val f = frame()
-    drawRoundRect(Color.White.copy(alpha = 0.09f * f.lift), f.topLeft, f.size, f.corner)
 }
 
 /**
@@ -447,6 +441,9 @@ fun GlassSlider(
         )
     }
 }
+
+/** Enough that the track under the glass has no edges left, only its colour. The zoom spreads it further. */
+private val Frost = 6.dp
 
 private val SliderRoom = 10.dp
 
