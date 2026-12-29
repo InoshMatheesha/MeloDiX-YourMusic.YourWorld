@@ -77,6 +77,7 @@ export function initPlayer() {
   const volUi = () => {
     vol.value = A.state.volume;
     vol.style.setProperty('--fill', `${A.state.volume * 100}%`);
+    vol.style.setProperty('--f', A.state.volume);
     const m = A.state.muted || A.state.volume === 0;
     mute.classList.toggle('muted', m);
     mute.setAttribute('aria-label', m ? 'Unmute' : 'Mute');
@@ -105,6 +106,7 @@ export function initPlayer() {
 
   // shared analysis, ambient lerp, play-bar visibility, progress, the wave above the bar
   const wave = fitCanvas($('#pl-wave'));
+  const flat = matchMedia('(max-height: 500px)'); // a phone on its side: the bar only takes room while music plays
   let shown = false, lvl = 0, bass = 0;
   scene({
     update() {
@@ -121,7 +123,7 @@ export function initPlayer() {
         amb.c[k][j] = v;
       }
 
-      const show = A.playing() || env.y > env.vh * 0.55;
+      const show = A.playing() || (env.y > env.vh * 0.55 && !flat.matches);
       if (show !== shown) { shown = show; bar.classList.toggle('show', show); }
 
       if (A.playing() && !dragging) paintProgress(A.position());

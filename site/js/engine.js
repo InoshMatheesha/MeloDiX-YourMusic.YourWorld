@@ -53,7 +53,8 @@ export function scene(def) {
 
 export function measure() {
   env.vw = document.documentElement.clientWidth;
-  env.vh = innerHeight;
+  // On touch, clientHeight stays put while the browser's URL bar slides in and out; innerHeight does not.
+  env.vh = env.touch ? document.documentElement.clientHeight : innerHeight;
   env.y = scrollY;
   for (const s of scenes) {
     if (s.el) {
