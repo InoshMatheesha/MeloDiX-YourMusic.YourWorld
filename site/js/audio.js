@@ -68,6 +68,8 @@ const hz = (m) => 440 * Math.pow(2, (m + st.pitch - 69) / 12);
 
 /* ---------- graph ---------- */
 function build() {
+  // iPhone: without this the ring/silent switch mutes Web Audio
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
   const ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'playback' });
   st.ctx = ctx;
   const g = (v = 1) => { const x = ctx.createGain(); x.gain.value = v; return x; };

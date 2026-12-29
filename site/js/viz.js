@@ -131,10 +131,13 @@ export const STYLES = {
 
 /* ---------- hero: a landscape of ridges that rolls toward you and rises with the music ---------- */
 export function horizon(cv) {
-  const s = fitCanvas(cv, 1.75);
-  const ROWS = 30, PTS = 72;
+  // phones get fewer ridges at a lower resolution: same look at that size, about half the work
+  const phone = matchMedia('(pointer: coarse)').matches;
+  const s = fitCanvas(cv, phone ? 1.5 : 1.75);
+  const ROWS = phone ? 22 : 30, PTS = phone ? 48 : 72;
   const hist = Array.from({ length: ROWS }, () => new Float32Array(PTS));
   const seed = Array.from({ length: ROWS }, () => Math.random() * 100);
+  const wob = 0.9 * 72 / PTS; // the same ripple across the width, whatever the point count
   let phase = 0, head = 0, primed = false;
   const stars = Array.from({ length: 90 }, () => [Math.random(), Math.random() * 0.5, Math.random() * 1.2 + 0.3, Math.random() * 6]);
 
@@ -145,7 +148,7 @@ export function horizon(cv) {
       const u = i / (PTS - 1), d = Math.abs(u - 0.5) * 2; // 0 at the centre, 1 at the edges
       const band = Math.min(BANDS - 1, Math.floor(Math.pow(d, 1.25) * BANDS * 0.75));
       const win = Math.pow(Math.sin(Math.PI * Math.min(1, Math.max(0, (u - 0.04) / 0.92))), 1.6);
-      const jitter = 0.75 + 0.25 * Math.sin(i * 0.9 + sd) * Math.sin(i * 0.37 + t * 0.001);
+      const jitter = 0.75 + 0.25 * Math.sin(i * wob + sd) * Math.sin(i * wob * 0.41 + t * 0.001);
       row[i] = sp[band] * win * jitter;
     }
   }

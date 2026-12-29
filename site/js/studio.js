@@ -12,7 +12,11 @@ const PRESETS = {
   night: [3, 2.5, 1.5, 0.5, 0, -1, -2, -3, -4, -5],
 };
 const label = (f) => (f >= 1000 ? `${f / 1000}k` : String(f));
-const fill = (inp) => inp.style.setProperty('--fill', `${((inp.value - inp.min) / (inp.max - inp.min)) * 100}%`);
+const fill = (inp) => {
+  const f = (inp.value - inp.min) / (inp.max - inp.min);
+  inp.style.setProperty('--fill', `${f * 100}%`);
+  inp.style.setProperty('--f', f.toFixed(4)); // the wide touch thumb needs the plain number
+};
 
 export function initStudio() {
   if (!$('#studio')) return;
@@ -58,6 +62,31 @@ export function initStudio() {
     inp.addEventListener('input', () => { A.setBand(i, +inp.value); inp.setAttribute('aria-valuetext', `${inp.value} dB`); curve(); mark(null); });
     return inp;
   });
+  // Touch: take hold of the curve near a dot and drag, or sweep sideways to draw across bands.
+  // A finger that lands anywhere else on the equalizer still scrolls the page.
+  if (env.touch) {
+    let id = null, last = -1;
+    const y = (e) => { const r = inputs[0].getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientY - r.top - 9) / (r.height - 18))); };
+    const band = (e) => { const r = host.getBoundingClientRect(); return Math.min(9, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * 10))); };
+    const put = (i, v) => { inputs[i].value = v; inputs[i].dispatchEvent(new Event('input')); };
+    const move = (e) => {
+      const i = band(e), v = 12 - y(e) * 24, from = last < 0 ? i : last, a = +inputs[from].value;
+      const steps = Math.abs(i - from);
+      for (let k = 1; k < steps; k++) put(from + Math.sign(i - from) * k, a + ((v - a) * k) / steps); // a fast sweep skips no band
+      put(i, v); last = i;
+    };
+    host.addEventListener('pointerdown', (e) => {
+      if (id !== null) return;
+      const h = inputs[0].getBoundingClientRect().height - 18;
+      const off = Math.abs(y(e) - (12 - inputs[band(e)].value) / 24) * h;
+      if (e.pointerType === 'touch' && off > 28) return;
+      id = e.pointerId; last = -1; cancelAnimationFrame(tween); host.setPointerCapture(id); move(e);
+    });
+    host.addEventListener('pointermove', (e) => { if (e.pointerId === id) move(e); });
+    const drop = (e) => { if (e.pointerId === id) id = null; };
+    host.addEventListener('pointerup', drop); host.addEventListener('pointercancel', drop);
+    host.addEventListener('touchstart', (e) => { if (id !== null) e.preventDefault(); }, { passive: false }); // holding a dot: no scroll
+  }
   const presetBtns = $$('.presets [data-preset]');
   const mark = (name) => presetBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.preset === name)));
   let tween = 0;

@@ -148,6 +148,25 @@ export function initLangRoll() {
   new IntersectionObserver(([e]) => { clearInterval(timer); if (e.isIntersecting) timer = setInterval(swap, 2000); }).observe(el);
 }
 
+/* ---------- phones: a short changelog, and on an iPhone something better than an .exe to tap ---------- */
+export function initPhone() {
+  const more = $('#log-more');
+  more?.addEventListener('click', () => { $('.log').classList.add('all'); more.remove(); });
+
+  // Neither download runs on an iPhone or iPad, so the main button sends the page to a device where one does.
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!ios || !navigator.share) return;
+  root.classList.add('on-ios');
+  for (const a of $$('[data-download]')) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = a.className; b.textContent = 'Send to my PC';
+    const icon = a.querySelector('svg');
+    if (icon) { const i = icon.cloneNode(true); i.querySelector('use').setAttribute('href', '#i-share'); b.prepend(i); }
+    b.addEventListener('click', () => navigator.share({ title: 'Melodix', url: 'https://getmelodix.vercel.app/#download' }).catch(() => {}));
+    a.replaceWith(b);
+  }
+}
+
 /* ---------- live release info: version, size and a direct installer link ---------- */
 export function initRelease() {
   // On an Android phone the Android download is the main button (and comes

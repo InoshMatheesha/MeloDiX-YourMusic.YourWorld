@@ -36,10 +36,12 @@ export function heroScene() {
 export function searchScene() {
   const el = $('#search');
   if (!el) return;
-  const stage = $('#ss-stage'), box = $('.ss-box', el), q = $('#ss-q'), note = $('.ss-note', el);
+  const pin = $('.pin', el), stage = $('#ss-stage'), box = $('.ss-box', el), q = $('#ss-q'), note = $('.ss-note', el);
   const caps = $$('.cap', el), srcs = $$('.src', el), list = $('.ss-res', el), rows = $$('li', list);
   const QUERY = 'dreamy indie';
+  const flat = matchMedia('(max-height: 500px)'); // a phone on its side: no room to pin, site.css shows the final state
   let geo = { cx: 0, by: 0, rx: 300, ry: 140 };
+  let maxX = srcs.map(() => 1e4);
   let lastP = -1, lastCap = -1, lastN = -1;
   return scene({
     el,
@@ -47,10 +49,15 @@ export function searchScene() {
       const sr = stage.getBoundingClientRect(), br = box.getBoundingClientRect();
       // the chips float in the space the results will fill, wider than the search bar
       geo = { by: br.top - sr.top + br.height / 2, cy: Math.min(env.vh * 0.14, 120), rx: Math.min(env.vw * 0.36, 540), ry: Math.min(env.vh * 0.18, 150) };
+      if (env.vw <= 640) { // a phone: the bar fills the width, so they float between it and the play bar
+        const top = 60, bottom = Math.min(290, env.vh - 110 - (br.top + br.height / 2 - pin.getBoundingClientRect().top));
+        geo.cy = (top + 0.8 * bottom) / 1.8; geo.ry = bottom - geo.cy; // data-y runs from -.8 to 1
+      }
       srcs.forEach((c) => (c.style.top = `${geo.by}px`));
+      maxX = srcs.map((c) => Math.max(0, env.vw / 2 - c.offsetWidth / 2 - 12)); // never past the screen edge
     },
     update(s, forced) {
-      if (env.reduce) { q.textContent = QUERY; return false; }
+      if (env.reduce || flat.matches) { q.textContent = QUERY; lastN = -1; return false; }
       const p = progress(s);
       const n = Math.round(range(p, 0.2, 0.4) * QUERY.length);
       if (n !== lastN) { lastN = n; q.textContent = QUERY.slice(0, n); }
@@ -60,7 +67,7 @@ export function searchScene() {
       const fly = ease(range(p, 0.36, 0.56));
       srcs.forEach((c, i) => {
         const bob = Math.sin(env.time * 0.0012 + i * 1.7) * 8 * (1 - fly);
-        const x = mix(+c.dataset.x * geo.rx, 0, fly), y = mix(geo.cy + +c.dataset.y * geo.ry, 0, fly) + bob;
+        const x = mix(clamp(+c.dataset.x * geo.rx, -maxX[i], maxX[i]), 0, fly), y = mix(geo.cy + +c.dataset.y * geo.ry, 0, fly) + bob;
         const enter = easeOut(range(p, 0.02 + i * 0.03, 0.14 + i * 0.03));
         c.style.transform = `translate(-50%, -50%) translate3d(${x.toFixed(1)}px, ${(y + (1 - enter) * 30).toFixed(1)}px, 0) scale(${mix(1, 0.35, fly).toFixed(3)})`;
         c.style.opacity = String(Math.min(enter, 1 - range(fly, 0.6, 1)));
@@ -286,10 +293,10 @@ export function pocketScene() {
   const sec = $('#android');
   if (!sec) return;
   const hand = $('#pk-hand'), phones = $$('.ph', hand), media = $('.pk-media', sec), cap = $('#pk-cap');
-  const small = matchMedia('(max-width: 820px)');
+  const small = matchMedia('(max-width: 820px), (max-height: 500px)');
   const n = phones.length, mid = (n - 1) / 2, intro = cap.dataset.intro;
   const lift = phones.map(() => 0);
-  let W = 200, H = 450, hover = -1, lit = -2, lastP = -1;
+  let W = 200, H = 450, hover = -1, lit = -2, lastP = -1, rowW = 0;
 
   const setLit = (i) => {
     if (i === lit) return;
@@ -323,7 +330,7 @@ export function pocketScene() {
   small.addEventListener('change', () => {
     phones.forEach((p) => { p.style.transform = ''; p.style.zIndex = ''; p.style.opacity = ''; });
     media.style.transform = ''; media.style.opacity = '';
-    lit = -2; lastP = -1; wake(true);
+    lit = -2; lastP = -1; rowW = 0; wake(true);
   });
 
   return scene({
@@ -331,7 +338,13 @@ export function pocketScene() {
     measure() {
       W = phones[0].offsetWidth || W;
       H = phones[0].offsetHeight || H;
-      if (small.matches) { const c = Math.round(mid); hand.scrollLeft = phones[c].offsetLeft + W / 2 - hand.clientWidth / 2; setLit(c); }
+      // centre the row once per width; every other re-measure must leave the visitor's swipe alone
+      if (small.matches && hand.clientWidth !== rowW) {
+        rowW = hand.clientWidth;
+        const c = lit >= 0 ? lit : Math.round(mid);
+        hand.scrollLeft = phones[c].offsetLeft + W / 2 - rowW / 2;
+        setLit(c);
+      }
     },
     update(s, forced) {
       if (small.matches) return false;
