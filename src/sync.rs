@@ -1023,6 +1023,13 @@ fn token() -> Res<String> {
 // Google's own page in the browser; the answer comes back to this computer.
 fn google_page() -> Res<()> {
     if setup().is_some_and(|s| s.pretend) {
+        // As long as somebody needs to press "Continue" on Google's page.
+        for _ in 0..15 {
+            std::thread::sleep(Duration::from_millis(100));
+            if STOP.load(std::sync::atomic::Ordering::Relaxed) {
+                return Err(Trouble::Cancelled);
+            }
+        }
         return Ok(());
     }
     let port = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(odd)?;
@@ -1309,8 +1316,16 @@ impl Core {
             STOP.store(true, std::sync::atomic::Ordering::Relaxed);
             self.cloud.signing = false;
             self.cloud.n += 1;
+            self.cloud_not_again();
         }
         self.cloud.seen();
+    }
+
+    // Signing in once more was given up: the account still needs it, and still says so.
+    fn cloud_not_again(&mut self) {
+        if self.cloud.signed_in() {
+            self.cloud_trouble(Trouble::SignInAgain);
+        }
     }
 
     // Leaves the account. The music stays, and Wrapped counts this computer only again.
@@ -1417,7 +1432,7 @@ impl Core {
                         self.cloud.save();
                         self.cloud_sync();
                     }
-                    Err(Trouble::Cancelled) => {}
+                    Err(Trouble::Cancelled) => self.cloud_not_again(),
                     Err(e) => self.cloud_trouble(e),
                 }
             }

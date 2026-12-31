@@ -1,8 +1,8 @@
-// The optional account: the circle on Home, the sign-in sheet, the first sync and the
-// account itself. A build without Google sign-in (sync.rs) shows none of it.
+// The optional account: the circle on Home, the sign-in sheet, the first sync and leaving.
+// The account itself is a tab of Settings (settings.rs). A build without Google sign-in
+// (sync.rs) shows none of it.
 use crate::gfx::*;
 use crate::kit::*;
-use crate::model::*;
 use crate::player::*;
 use crate::sheets::{Pen, Sheet};
 use crate::shell::ease;
@@ -15,24 +15,38 @@ use egui::*;
 pub struct Form {
     // Asked before: signing out, deleting the synced data.
     sure: Option<Leave>,
+    again: bool,
+    begun: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Leave {
+pub enum Leave {
     SignOut,
     Delete,
 }
 
-const PHONE: Color32 = Color32::from_rgb(0xae, 0xd8, 0xff);
-const PC: Color32 = Color32::from_rgb(0xff, 0xb5, 0x9c);
-const RED: Color32 = Color32::from_rgb(255, 120, 110);
+impl Form {
+    // Asks before leaving.
+    pub fn sure(l: Leave) -> Form {
+        Form { sure: Some(l), ..Default::default() }
+    }
+
+    // Google wants the same account to sign in once more.
+    pub fn again() -> Form {
+        Form { again: true, ..Default::default() }
+    }
+}
+
+pub const PHONE: Color32 = Color32::from_rgb(0xae, 0xd8, 0xff);
+pub const PC: Color32 = Color32::from_rgb(0xff, 0xb5, 0x9c);
+pub const RED: Color32 = Color32::from_rgb(255, 120, 110);
 const INK: Color32 = Color32::from_rgb(0x1f, 0x1f, 0x1f);
 
-fn tint(kind: &str) -> Color32 {
+pub fn tint(kind: &str) -> Color32 {
     if kind == "phone" { PHONE } else { PC }
 }
 
-fn problem(t: &Trouble) -> &'static str {
+pub fn problem(t: &Trouble) -> &'static str {
     match t {
         Trouble::Offline => "No connection. Syncing goes on when you're back online.",
         Trouble::SignInAgain => "Google asks you to sign in again.",
@@ -43,7 +57,7 @@ fn problem(t: &Trouble) -> &'static str {
     }
 }
 
-fn ago(at: i64) -> String {
+pub fn ago(at: i64) -> String {
     let min = (store::now_ms() as i64 - at) / 60_000;
     let s = |n: i64, one: &str| if n == 1 { format!("1 {one} ago") } else { format!("{n} {one}s ago") };
     match min {
@@ -60,7 +74,7 @@ fn many(n: usize, one: &str) -> String {
 
 impl View {
     // The user's picture, or the first letter of the name.
-    fn portrait(&self, p: &Painter, c: Pos2, rad: f32, a: &Account, alpha: f32) {
+    pub fn portrait(&self, p: &Painter, c: Pos2, rad: f32, a: &Account, alpha: f32) {
         let r = Rect::from_center_size(c, Vec2::splat(rad * 2.0));
         fill(p, r, rad, fade(self.t.primary, alpha));
         let first = a.name.chars().next().unwrap_or('M').to_uppercase().to_string();
@@ -96,7 +110,11 @@ impl View {
             }
         }
         if a > 0.5 && x.clicked() {
-            self.sheet = Some(Sheet::Account(Form::default()));
+            if core.cloud.signed_in() {
+                self.open_account();
+            } else {
+                self.sheet = Some(Sheet::Account(Form::default()));
+            }
         }
     }
 
@@ -130,19 +148,32 @@ impl View {
     // True when the sheet should close.
     pub fn account_sheet(&mut self, ui: &mut Ui, core: &Core, pen: &mut Pen, f: &mut Form) -> bool {
         let c = &core.cloud;
-        match &c.state.account {
-            None => self.sign_in(ui, core, pen),
-            Some(_) if c.joining || c.report.is_some() => self.join_show(ui, core, pen, c.report.as_ref()),
-            Some(me) => self.my_account(ui, core, pen, f, me),
+        // The sign-in starts after this sheet is first drawn.
+        let first = !std::mem::replace(&mut f.begun, true);
+        match (&c.state.account, f.sure) {
+            // The synced data is deleted: the Account tab says the rest.
+            (None, Some(_)) => true,
+            (None, None) => self.sign_in(ui, core, pen),
+            (Some(_), Some(l)) => self.leave(ui, core, pen, l),
+            (Some(_), None) if c.joining || c.report.is_some() => self.join_show(ui, core, pen, c.report.as_ref()),
+            (Some(_), None) if f.again && (first || c.signing || c.trouble.is_some()) => self.sign_in(ui, core, pen),
+            (Some(_), None) => {
+                self.open_account();
+                true
+            }
         }
     }
 
-    fn google_button(&self, ui: &Ui, b: Rect, busy: bool) -> bool {
+    pub fn google_button(&self, ui: &Ui, b: Rect, busy: bool) -> bool {
         let x = hit(ui, b, "google");
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered(), 0.16);
         let b = Rect::from_center_size(b.center(), b.size() * press(ui, &x));
         let p = ui.painter();
         fill(p, b, b.height() / 2.0, mix(Color32::WHITE, Color32::from_rgb(0xe8, 0xf0, 0xfe), h));
+        // White on a light page needs an edge.
+        if self.t.light {
+            stroke(p, b, b.height() / 2.0, 1.0, Color32::from_rgb(0xc9, 0xcd, 0xd4));
+        }
         let label = if busy { "Waiting for Google..." } else { "Continue with Google" };
         let w = line(p, label, &st(16.625, 600, INK)).size().x;
         let left = b.center().x - (w + 30.0) / 2.0;
@@ -185,7 +216,8 @@ impl View {
         if self.google_button(ui, b, core.cloud.signing) {
             self.core(|c| c.cloud_sign_in());
         }
-        self.button(ui, pen.take(48.0, 0.0), "guest", "Keep using without an account", 16.625, Btn::Soft).clicked()
+        let no = if core.cloud.signed_in() { "Not now" } else { "Keep using without an account" };
+        self.button(ui, pen.take(48.0, 0.0), "guest", no, 16.625, Btn::Soft).clicked()
     }
 
     // Two records, the phone's and this computer's, become one.
@@ -247,91 +279,24 @@ impl View {
         self.sheet_foot(ui, pen, "", "Continue", false).is_some()
     }
 
-    fn my_account(&mut self, ui: &mut Ui, core: &Core, pen: &mut Pen, f: &mut Form, me: &Account) -> bool {
-        if let Some(l) = f.sure {
-            return self.leave(ui, core, pen, f, l);
-        }
-        let c = &core.cloud;
-        let p = ui.painter().clone();
-        let r = pen.take(60.0, 18.0);
-        self.portrait(&p, r.left_center() + vec2(30.0, 0.0), 30.0, me, 1.0);
-        if self.round(ui, rr(r.right() - 32.0, r.top(), 32.0, 32.0), "sh-x", "close", 14.0, self.t.raised(), self.t.on_var).clicked() {
-            return true;
-        }
-        text_dots(&p, r.left_top() + vec2(76.0, 2.0), r.width() - 120.0, &me.name, st(24.9375, 700, self.t.on));
-        let state = if c.busy {
-            "Syncing...".into()
-        } else if c.trouble.is_some() || c.state.last_sync == 0 {
-            me.email.clone()
-        } else {
-            format!("Synced {}", ago(c.state.last_sync))
-        };
-        text_dots(&p, r.left_top() + vec2(76.0, 36.0), r.width() - 120.0, &state, st(15.4375, 400, self.t.on_var));
-        if let Some(t) = c.trouble.as_ref().filter(|_| !c.busy) {
-            self.sheet_note(ui, pen, problem(t), if *t == Trouble::Offline { self.t.on_var } else { RED });
-            if matches!(t, Trouble::SignInAgain | Trouble::NotAllowed) {
-                let b = pen.take(48.0, 14.0);
-                if self.google_button(ui, b, c.signing) {
-                    self.core(|c| c.cloud_sign_in());
-                }
-            }
-        }
-
-        // This year, from every device.
-        let l = core.cloud_devices();
+    // Phones and computers as parts of one bar.
+    pub fn year_bar(&self, p: &Painter, bar: Rect, l: &[(String, String, i64, f64)]) {
         let all: f64 = l.iter().map(|d| d.3).sum();
-        let b = pen.take(118.0, 14.0);
-        fill(&p, b, 20.0, self.t.veil(0.05));
-        text(&p, b.left_top() + vec2(20.0, 25.0), Align2::LEFT_CENTER, "Heard this year", st(14.25, 500, self.t.on_var));
-        text(&p, b.left_top() + vec2(20.0, 56.0), Align2::LEFT_CENTER, &human_time(all), st(30.875, 700, self.t.on).gap(-0.5));
-        let bar = rr(b.left() + 20.0, b.bottom() - 30.0, b.width() - 40.0, 10.0);
+        let round = bar.height() / 2.0;
         let parts: Vec<_> = ["phone", "pc"].iter().map(|k| (tint(k), l.iter().filter(|d| (d.1 == "phone") == (*k == "phone")).map(|d| d.3).sum::<f64>())).filter(|x| x.1 > 0.0).collect();
         if parts.is_empty() {
-            fill(&p, bar, 5.0, self.t.veil(0.08));
+            fill(p, bar, round, self.t.veil(0.08));
         }
         let room = bar.width() - 4.0 * parts.len().saturating_sub(1) as f32;
         let mut x = bar.left();
         for (i, (c, n)) in parts.iter().enumerate() {
             let w = if i + 1 == parts.len() { bar.right() - x } else { (room * (n / all) as f32).clamp(10.0, room - 10.0) };
-            fill(&p, rr(x, bar.top(), w, 10.0), 5.0, *c);
+            fill(p, rr(x, bar.top(), w, bar.height()), round, *c);
             x += w + 4.0;
         }
-
-        for (i, (name, kind, at, secs)) in l.iter().enumerate() {
-            let r = pen.take(48.0, 4.0);
-            let c = r.left_center() + vec2(20.0, 0.0);
-            p.circle_filled(c, 20.0, fade(tint(kind), 0.16));
-            icon(&p, if kind == "phone" { "phone" } else { "pc" }, c, 18.0, if self.t.light { self.t.on } else { tint(kind) });
-            let time = text(&p, r.right_center(), Align2::RIGHT_CENTER, &human_time(*secs), st(14.25, 600, self.t.on_var));
-            let w = time.left() - r.left() - 66.0;
-            text_dots(&p, r.left_top() + vec2(54.0, 4.0), w, name, st(16.03, 500, self.t.on));
-            if i == 0 {
-                text(&p, r.left_top() + vec2(54.0, 35.0), Align2::LEFT_CENTER, "This device", st(13.66, 400, self.t.outline));
-            } else {
-                text(&p, r.left_top() + vec2(54.0, 35.0), Align2::LEFT_CENTER, &format!("Synced {}", ago(*at)), st(13.66, 400, self.t.outline));
-            }
-        }
-        pen.y += 10.0;
-        let b = pen.take(44.0, 8.0);
-        if c.busy {
-            fill(&p, b, 22.0, self.t.raised());
-            self.spinner(ui, b.center(), 9.0, self.t.primary);
-        } else if self.button(ui, b, "sync-now", "Sync now", 16.625, Btn::Primary).clicked() {
-            self.core(|c| c.cloud_sync());
-        }
-        if self.button(ui, pen.take(44.0, 4.0), "sign-out", "Sign out, keep my music", 16.625, Btn::Soft).clicked() {
-            f.sure = Some(Leave::SignOut);
-        }
-        let r = pen.take(36.0, 0.0);
-        let x = hit(ui, r, "delete-synced");
-        text(&p, r.center(), Align2::CENTER_CENTER, "Delete synced data", st(15.4375, 500, fade(self.t.error, if x.hovered() { 1.0 } else { 0.8 })));
-        if x.clicked() {
-            f.sure = Some(Leave::Delete);
-        }
-        false
     }
 
-    fn leave(&mut self, ui: &mut Ui, core: &Core, pen: &mut Pen, f: &mut Form, l: Leave) -> bool {
+    fn leave(&mut self, ui: &mut Ui, core: &Core, pen: &mut Pen, l: Leave) -> bool {
         let (title, s, yes) = match l {
             Leave::SignOut => ("Sign out?", "Your songs, playlists and history stay on this computer. They stop syncing, and Wrapped counts this computer only.", "Sign out"),
             Leave::Delete => ("Delete the synced data?", "The hidden Melodix folder in your Google Drive is emptied and all your devices stop syncing. Each device keeps the music it has. This cannot be undone.", "Delete"),
@@ -344,12 +309,12 @@ impl View {
             self.sheet_note(ui, pen, problem(t), RED);
         }
         match self.sheet_foot(ui, pen, "Cancel", yes, core.cloud.busy) {
-            Some(false) => f.sure = None,
+            Some(false) => return true,
             Some(true) if l == Leave::SignOut => {
                 self.core(|c| c.cloud_sign_out());
                 return true;
             }
-            // Stays open until the folder is empty; then the sign-in page shows.
+            // Stays open until the folder is empty.
             Some(true) => self.core(|c| c.cloud_delete()),
             None => {}
         }
@@ -364,7 +329,7 @@ fn half(p: &Painter, c: Pos2, rad: f32, turn: f32, tint: Color32, a: f32) {
 }
 
 // A small spinning record with a coloured label.
-fn disc(p: &Painter, c: Pos2, rad: f32, tint: Color32, time: f32) {
+pub fn disc(p: &Painter, c: Pos2, rad: f32, tint: Color32, time: f32) {
     p.circle(c, rad, Color32::from_rgb(0x14, 0x15, 0x1a), Stroke::new(1.0, white(0.16)));
     for k in [0.88, 0.76, 0.64, 0.52] {
         p.circle_stroke(c, rad * k, Stroke::new(rad * 0.016, white(0.07)));

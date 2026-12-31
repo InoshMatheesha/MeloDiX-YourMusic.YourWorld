@@ -11,12 +11,14 @@ use crate::theme::Theme;
 use crate::theme::*;
 use crate::imports::Service;
 use crate::sheets::Sheet;
+use crate::account::{self, Leave};
+use crate::sync::Trouble;
 use crate::{audio, discord, packs, stream, tongue};
 use egui::*;
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 // group, name, icon, description
-const TABS: [(&str, &str, &str, &str); 9] = [
+const TABS: [(&str, &str, &str, &str); 10] = [
     ("Personalize", "Interface", "c-interface", "Language, scale, fonts and how Melodix is laid out"),
     ("", "Theme", "c-theme", "Light or dark, palette style and your accent color"),
     ("", "Banners", "c-banners", "Artwork and animated banners behind the player"),
@@ -26,7 +28,16 @@ const TABS: [(&str, &str, &str, &str); 9] = [
     ("", "Startup & window", "c-startup", "Launch at startup, tray and window behavior"),
     ("", "Advanced", "c-advanced", "Fine-tuning for power users"),
     ("", "About", "info", "What Melodix is, what it runs on and how far you have come"),
+    ("You", "Account", "person", "Your Google account, your devices and syncing"),
 ];
+
+const ABOUT: usize = 8;
+const ACCOUNT: usize = 9;
+
+// The tabs from top to bottom. The account comes first, in builds that can sign in.
+fn shown() -> impl Iterator<Item = usize> {
+    crate::sync::available().then_some(ACCOUNT).into_iter().chain(0..=ABOUT)
+}
 
 // Walks down the pane; with a search only matching items are drawn.
 struct Form {
@@ -281,6 +292,14 @@ impl Form {
         got
     }
 
+    // Words in the middle of the card, as many lines as they need.
+    fn middle(&mut self, p: &Painter, s: &str, look: crate::gfx::Style, step: f32) {
+        let g = lay(p, s, &look, self.w - 48.0, 4, Some(step), Align::Center);
+        let h = g.size().y;
+        p.galley(pos2(self.x + self.w / 2.0, self.y), g, look.c);
+        self.y += h;
+    }
+
     fn label(&mut self, v: &View, ui: &Ui, name: &str, desc: &str) -> bool {
         if !self.wants(name, desc) {
             return false;
@@ -301,7 +320,7 @@ impl View {
         let r = l.main;
         // Narrow windows drop the side margins first.
         let m = ((r.width() - 830.0) / 2.0).clamp(12.0, 68.0);
-        let nav = rr(r.left() + m, r.top() + 52.0, 235.0, 654.0);
+        let nav = rr(r.left() + m, r.top() + 52.0, 235.0, 648.0);
         let clip = r;
         self.scrolled(ui, Rect::from_min_max(nav.min, pos2(nav.right(), r.bottom())), Rect::from_min_max(pos2(nav.left(), r.top()), pos2(nav.right(), r.bottom())), "set-nav", None, |v, ui, y| {
             v.settings_nav(ui, pos2(nav.left(), y))
@@ -323,7 +342,7 @@ impl View {
                 v.settings_tab(ui, core, &mut f, v.set_tab);
                 f.close(v, ui);
             } else {
-                for i in 0..TABS.len() - 1 {
+                for i in shown().filter(|i| *i != ABOUT) {
                     v.settings_tab(ui, core, &mut f, i);
                     f.close(v, ui);
                 }
@@ -337,32 +356,40 @@ impl View {
 
     fn settings_nav(&mut self, ui: &mut Ui, at: Pos2) -> f32 {
         let p = ui.painter().clone();
-        fill(&p, rr(at.x, at.y, 235.0, 654.0), 24.0, fade(self.t.panel, 0.2));
+        // The places come first, so the drop lies under the names.
+        let tabs: Vec<usize> = shown().collect();
+        let mut y = at.y + 52.0;
+        let spots: Vec<Rect> = tabs
+            .iter()
+            .enumerate()
+            .map(|(n, &i)| {
+                if !TABS[i].0.is_empty() {
+                    y += if n == 0 { 43.0 } else { 39.0 };
+                }
+                y += 48.0;
+                rr(at.x + 8.0, y - 48.0, 219.0, 46.0)
+            })
+            .collect();
+        let tall = y + 13.0 - at.y;
+        fill(&p, rr(at.x, at.y, 235.0, tall), 24.0, fade(self.t.panel, 0.2));
         let s = rr(at.x + 16.0, at.y + 10.0, 203.0, 42.0);
         fill(&p, s, 21.0, self.t.raised());
         icon(&p, "search", pos2(s.left() + 25.0, s.center().y), 18.0, self.t.on_var);
         let mut q = std::mem::take(&mut self.set_query);
         self.field(ui, Rect::from_min_max(pos2(s.left() + 44.0, s.top()), pos2(s.right() - 16.0, s.bottom())), "set-find", &mut q, "Search settings...", 15.4, 400);
         self.set_query = q;
-        // The places come first, so the drop lies under the names.
+        let here = tabs.iter().position(|i| *i == self.set_tab).unwrap_or(0);
+        let goal = self.set_query.is_empty().then(|| (self.set_tab, spots[here]));
+        let drop = self.water(ui, "settings", goal, spots[0].union(spots[tabs.len() - 1]), Water::Tint);
         let mut y = at.y + 52.0;
-        let spots = std::array::from_fn::<Rect, 9, _>(|i| {
-            if !TABS[i].0.is_empty() {
-                y += if i == 0 { 43.0 } else { 39.0 };
-            }
-            y += 48.0;
-            rr(at.x + 8.0, y - 48.0, 219.0, 46.0)
-        });
-        let goal = self.set_query.is_empty().then(|| (self.set_tab, spots[self.set_tab]));
-        let drop = self.water(ui, "settings", goal, spots[0].union(spots[8]), Water::Tint);
-        let mut y = at.y + 52.0;
-        for (i, (group, name, ic, _)) in TABS.iter().enumerate() {
+        for (n, &i) in tabs.iter().enumerate() {
+            let (group, name, ic, _) = TABS[i];
             if !group.is_empty() {
-                y += if i == 0 { 18.0 } else { 14.0 };
+                y += if n == 0 { 18.0 } else { 14.0 };
                 text(&p, pos2(at.x + 26.0, y + 8.5), Align2::LEFT_CENTER, &group.to_uppercase(), st(13.0625, 700, fade(self.t.on_var, 0.65)).gap(1.045));
                 y += 25.0;
             }
-            let b = spots[i];
+            let b = spots[n];
             let x = hit(ui, b, ("set-nav", i));
             let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered(), 0.15);
             let wet = drop.over(b);
@@ -378,7 +405,7 @@ impl View {
             }
             y += 48.0;
         }
-        660.0
+        tall + 6.0
     }
 
     // The line at the top of the pane: what this page holds, with its mark, over a
@@ -403,6 +430,7 @@ impl View {
             5 => self.set_storage(ui, core, f),
             6 => self.set_startup(ui, core, f),
             7 => self.set_advanced(ui, core, f),
+            ACCOUNT => self.set_account(ui, core, f),
             _ => self.set_about(ui, core, f),
         }
     }
@@ -843,18 +871,157 @@ impl View {
         f.y = y + 42.0;
     }
 
-    fn set_links(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
-        let s = &core.lib.settings;
-        if crate::sync::available() {
-            f.title(self, ui, "Account");
-            let (name, desc, label) = match &core.cloud.state.account {
-                Some(a) => (a.name.clone(), "Your phone and PC stay the same", "Open"),
-                None => ("Sign in with Google".into(), "Optional. Keeps your phone and PC the same.", "Sign in"),
-            };
-            if f.action(self, ui, "person", &name, desc, label) {
-                self.sheet = Some(Sheet::Account(Default::default()));
+    // The Account tab, from anywhere.
+    pub fn open_account(&mut self) {
+        self.set_tab = ACCOUNT;
+        self.set_query.clear();
+        self.acts.push(Act::Open(Page::Settings));
+    }
+
+    // Who is signed in, the devices that stay the same, and the ways out.
+    fn set_account(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
+        if !f.q.is_empty() {
+            if f.action(self, ui, "person", "Account", "Google sign-in, devices, syncing and signing out", "Open") {
+                self.open_account();
+            }
+            return;
+        }
+        let c = &core.cloud;
+        let Some(me) = &c.state.account else { return self.set_guest(ui, core, f) };
+        let p = ui.painter().clone();
+        f.row(self, ui);
+        let r = rr(f.x, f.y, f.w, 96.0);
+        self.portrait(&p, pos2(r.left() + 56.0, r.center().y), 36.0, me, 1.0);
+        let mut right = r.right() - 16.0;
+        // Without room beside the name, the button goes under it.
+        let under = f.w < 440.0;
+        if under {
+            let b = rr(r.left() + 16.0, r.bottom() + 6.0, r.width() - 32.0, 42.0);
+            if c.busy {
+                self.spinner(ui, b.center(), 10.0, self.t.primary);
+            } else if self.button(ui, b, "sync-now", "Sync now", 15.4375, Btn::Primary).clicked() {
+                self.core(|c| c.cloud_sync());
+            }
+        } else if c.busy {
+            self.spinner(ui, pos2(right - 20.0, r.center().y), 10.0, self.t.primary);
+            right -= 40.0;
+        } else {
+            let (x, end) = self.button_right(ui, "sync-now", right, r.center().y, "Sync now", 15.4375, Btn::Primary);
+            if x.clicked() {
+                self.core(|c| c.cloud_sync());
+            }
+            right = end;
+        }
+        let left = r.left() + 110.0;
+        let w = right - left - 16.0;
+        text_dots(&p, pos2(left, r.top() + 9.0), w, &me.name, st(22.0, 700, self.t.on));
+        text_dots(&p, pos2(left, r.top() + 40.0), w, &me.email, st(14.25, 400, self.t.on_var));
+        let trouble = c.trouble.as_ref().filter(|_| !c.busy);
+        let (dot, state) = match trouble {
+            _ if c.busy => (self.t.primary, "Syncing...".to_string()),
+            Some(Trouble::Offline) => (self.t.outline, "Offline".into()),
+            Some(_) => (account::RED, "Syncing is paused".into()),
+            None if c.state.last_sync == 0 => (self.t.outline, "Not synced yet".into()),
+            None => (Color32::from_rgb(0x4c, 0xc3, 0x8a), format!("Synced {}", account::ago(c.state.last_sync))),
+        };
+        p.circle_filled(pos2(left + 4.0, r.top() + 76.0), 4.0, dot);
+        text_dots(&p, pos2(left + 16.0, r.top() + 66.0), w - 16.0, &state, st(14.25, 500, self.t.on_var));
+        f.y += if under { 160.0 } else { 102.0 };
+        if let Some(t) = trouble {
+            f.row(self, ui);
+            let again = matches!(t, Trouble::SignInAgain | Trouble::NotAllowed);
+            let g = lay(&p, account::problem(t), &st(14.25, 400, self.t.on_var), f.w - 32.0, 3, Some(20.0), Align::LEFT);
+            let h = g.size().y;
+            p.galley(pos2(f.x + 16.0, f.y + 10.0), g, self.t.on_var);
+            f.y += h + 20.0;
+            if again {
+                if self.google_button(ui, rr(f.x + 16.0, f.y, 260.0_f32.min(f.w - 32.0), 44.0), c.signing) {
+                    self.sign_in_sheet(account::Form::again());
+                }
+                f.y += 58.0;
             }
         }
+
+        let l = core.cloud_devices();
+        f.title(self, ui, "Your devices");
+        f.row(self, ui);
+        let all: f64 = l.iter().map(|d| d.3).sum();
+        text(&p, pos2(f.x + 16.0, f.y + 16.0), Align2::LEFT_CENTER, "Heard this year", st(14.25, 500, self.t.on_var));
+        text(&p, pos2(f.x + f.w - 16.0, f.y + 16.0), Align2::RIGHT_CENTER, &human_time(all), st(19.0, 700, self.t.on));
+        self.year_bar(&p, rr(f.x + 16.0, f.y + 38.0, f.w - 32.0, 10.0), &l);
+        f.y += 66.0;
+        for (i, (name, kind, at, secs)) in l.iter().enumerate() {
+            f.row(self, ui);
+            let r = rr(f.x + 16.0, f.y, f.w - 32.0, 54.0);
+            let c = r.left_center() + vec2(20.0, 0.0);
+            p.circle_filled(c, 20.0, fade(account::tint(kind), 0.16));
+            icon(&p, if kind == "phone" { "phone" } else { "pc" }, c, 18.0, if self.t.light { self.t.on } else { account::tint(kind) });
+            let time = text(&p, r.right_center(), Align2::RIGHT_CENTER, &human_time(*secs), st(14.25, 600, self.t.on_var));
+            text_dots(&p, r.left_top() + vec2(54.0, 6.0), time.left() - r.left() - 66.0, name, st(15.4375, 500, self.t.on));
+            let seen = if i == 0 { "This device".to_string() } else { format!("Synced {}", account::ago(*at)) };
+            text(&p, r.left_top() + vec2(54.0, 38.0), Align2::LEFT_CENTER, &seen, st(14.25, 400, self.t.outline));
+            f.y += 60.0;
+        }
+
+        f.title(self, ui, "Manage");
+        if f.action(self, ui, "link", "Google Account", "See or remove what Melodix may use", "Open") {
+            let _ = open::that_detached("https://myaccount.google.com/connections");
+        }
+        if f.action(self, ui, "leave", "Sign out", "Your music stays on this computer", "Sign out") {
+            self.sheet = Some(Sheet::Account(account::Form::sure(Leave::SignOut)));
+        }
+        if f.action(self, ui, "trash", "Delete synced data", "Empties the hidden folder in your Google Drive", "Delete") {
+            self.sheet = Some(Sheet::Account(account::Form::sure(Leave::Delete)));
+        }
+    }
+
+    // Google's page opens in the browser; the sheet waits for it and shows the first sync.
+    pub fn sign_in_sheet(&mut self, f: account::Form) {
+        self.sheet = Some(Sheet::Account(f));
+        self.core(|c| c.cloud_sign_in());
+    }
+
+    // The same tab before signing in.
+    fn set_guest(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
+        let c = &core.cloud;
+        let p = ui.painter().clone();
+        f.row(self, ui);
+        let mid = f.x + f.w / 2.0;
+        for (x, tint) in [(24.0, account::PC), (-24.0, account::PHONE)] {
+            account::disc(&p, pos2(mid + x, f.y + 58.0), 40.0, tint, 0.0);
+        }
+        f.y += 118.0;
+        f.middle(&p, "Your music, on every device", st(24.0, 700, self.t.on), 30.0);
+        f.y += 6.0;
+        f.middle(&p, if c.gone { "The synced data was deleted from another device, so syncing stopped here. Your music is still on this computer." } else { "Sign in to keep your phone and PC the same" }, st(15.4375, 400, self.t.on_var), 21.0);
+        if let Some(t) = &c.trouble {
+            f.middle(&p, account::problem(t), st(14.25, 500, account::RED), 20.0);
+        }
+        f.y += 18.0;
+        let w = 300.0_f32.min(f.w - 48.0);
+        if self.google_button(ui, rr(mid - w / 2.0, f.y, w, 48.0), c.signing) {
+            self.sign_in_sheet(Default::default());
+        }
+        f.y += 64.0;
+        f.middle(&p, "It is kept in a hidden folder in your own Google Drive. Melodix can't see your other files.", st(14.25, 400, self.t.outline), 19.0);
+        f.y += 16.0;
+
+        f.title(self, ui, "What stays the same");
+        for (ic, s, on) in [("heart", "Liked songs and playlists", true), ("clock", "History and Wrapped", true), ("download", "Downloads stay on each device", false)] {
+            f.row(self, ui);
+            let cy = f.y + 22.0;
+            let ink = if on { self.t.on } else { self.t.outline };
+            icon(&p, ic, pos2(f.x + 32.0, cy), 20.0, if on { self.t.primary } else { ink });
+            text(&p, pos2(f.x + 60.0, cy), Align2::LEFT_CENTER, s, st(15.4375, 400, ink));
+            if on {
+                icon(&p, "check", pos2(f.x + f.w - 28.0, cy), 16.0, self.t.primary);
+            }
+            f.y += 50.0;
+        }
+    }
+
+    fn set_links(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
+        let s = &core.lib.settings;
         let state = if !s.discord { "Off" } else if discord::connected() { "Connected" } else { "Waiting for Discord to open" };
         f.title(self, ui, "Discord");
         if f.toggle(self, ui, "Discord Rich Presence", state, s.discord) {

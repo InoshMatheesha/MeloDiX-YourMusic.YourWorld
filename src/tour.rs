@@ -51,10 +51,36 @@ const STEPS: &[Step] = &[
         v.page = Page::Wrapped;
         v.wrapped_tab = 2;
     }),
+    ("acc_guest", 1.5, |_, v| v.open_account()),
     ("acc_sheet", 1.5, |_, v| v.sheet = Some(Sheet::Account(Default::default()))),
     ("acc_join", 5.0, |c, _| c.cloud_sign_in()),
-    ("acc_page", 3.0, |c, _| c.cloud.seen()),
-    ("acc_wrapped", 1.5, |_, v| v.sheet = None),
+    ("acc_page", 3.0, |c, v| {
+        c.cloud.seen();
+        v.sheet = None;
+        v.open_account();
+    }),
+    ("acc_page2", 1.0, |_, v| scroll(v, "set-9", 99999.0)),
+    ("acc_out", 1.0, |_, v| v.sheet = Some(Sheet::Account(crate::account::Form::sure(crate::account::Leave::SignOut)))),
+    ("acc_find", 1.0, |_, v| {
+        v.sheet = None;
+        v.set_query = "account".into();
+    }),
+    // Google asks for the same account once more: asked, waiting, done, then given up.
+    ("acc_again", 1.0, |c, v| {
+        v.set_query.clear();
+        c.cloud.trouble = Some(crate::sync::Trouble::SignInAgain);
+        v.open_account();
+    }),
+    ("acc_again_wait", 0.7, |_, v| v.sign_in_sheet(crate::account::Form::again())),
+    ("acc_again_done", 3.5, |_, _| {}),
+    ("acc_again_no", 0.7, |_, v| v.sign_in_sheet(crate::account::Form::again())),
+    ("acc_again_left", 1.0, |c, v| {
+        v.sheet = None;
+        c.cloud_stop();
+    }),
+    ("acc_wrapped", 1.5, |_, v| {
+        v.page = Page::Wrapped;
+    }),
     ("acc_home", 2.0, |_, v| v.page = Page::Home),
     ("acc_liked", 2.0, |_, v| v.page = Page::Liked),
     // Changes some music and gives it time to reach the others by itself.
@@ -70,7 +96,7 @@ const STEPS: &[Step] = &[
         }
         c.touch();
     }),
-    ("acc_set", 2.0, |_, v| {
+    ("acc_links", 2.0, |_, v| {
         v.page = Page::Settings;
         v.set_tab = 4;
     }),
