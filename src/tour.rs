@@ -551,7 +551,9 @@ impl Tour {
             self.at = now;
             core.set_volume(0.0);
             crate::discord::set_enabled(false);
-            ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(1483.0, 954.0)));
+            // MELODIX_SIZE is another size for the window, like 960x600.
+            let size = std::env::var("MELODIX_SIZE").ok().and_then(|s| s.split_once('x').and_then(|(w, h)| Some(vec2(w.parse().ok()?, h.parse().ok()?))));
+            ctx.send_viewport_cmd(ViewportCommand::InnerSize(size.unwrap_or(vec2(1483.0, 954.0))));
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(10.0, 10.0)));
             // MELODIX_FROM starts the walk at that step.
             if let Ok(from) = std::env::var("MELODIX_FROM") {
