@@ -1,5 +1,6 @@
 package io.github.inoshmatheesha.melodix.ui
 
+import android.os.Bundle
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -12,7 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.runtime.Stable
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixMotion
@@ -32,7 +35,9 @@ import io.github.inoshmatheesha.melodix.feature.settings.navigation.UpdatesRoute
  *   of the way at the finger's pace, or slides back if the drag is cancelled.
  * - Opening a page from inside another one (a playlist, Radio, Updates, Import): it slides
  *   in from the right over the page it was opened from.
- * - Switching tabs: a quick fade with a slight zoom.
+ * - Switching tabs (Home too): a quick fade with a slight zoom. Home is always at the
+ *   bottom of the back stack, so to the NavHost going there is "back"; [TabSwitches] knows
+ *   a tapped tab from a real Back.
  * With reduce motion everything changes at once. Every page has its own background
  * (core.ui `page`), so the two pages never show through each other.
  */
@@ -43,25 +48,64 @@ private fun NavDestination.isSubPage(): Boolean =
         hasRoute(UpdatesRoute::class) || hasRoute(ImportRoute::class) ||
         hasRoute(AccountRoute::class)
 
-internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(motion: MelodixMotion): EnterTransition = when {
-    motion.reduced -> EnterTransition.None
-    targetState.destination.isSubPage() -> slideInHorizontally(glide()) { it }
-    else -> fadeIn(motion.effects()) + scaleIn(motion.gentle(), initialScale = 0.98f)
+/**
+ * Whether the page showing now was chosen in the tab bar (or the More sheet, or the search
+ * pill), rather than opened from inside another page or reached with Back.
+ */
+@Stable
+internal class TabSwitches : NavController.OnDestinationChangedListener {
+    /** Not state on purpose: read only when a transition starts. */
+    var latest = false
+        private set
+    private var choosing = false
+
+    /** Run the navigation to a chosen page inside this. */
+    fun choose(navigate: () -> Unit) {
+        choosing = true
+        try {
+            navigate()
+        } finally {
+            choosing = false
+        }
+    }
+
+    // Called during the navigation itself, before any page is drawn.
+    override fun onDestinationChanged(controller: NavController, destination: NavDestination, arguments: Bundle?) {
+        latest = choosing
+    }
 }
 
-internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExit(motion: MelodixMotion): ExitTransition = when {
+private fun tabEnter(motion: MelodixMotion): EnterTransition =
+    fadeIn(motion.effects()) + scaleIn(motion.gentle(), initialScale = 0.98f)
+
+private fun tabExit(motion: MelodixMotion): ExitTransition = fadeOut(motion.effects())
+
+internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(motion: MelodixMotion, byTab: Boolean): EnterTransition = when {
+    motion.reduced -> EnterTransition.None
+    byTab -> tabEnter(motion)
+    targetState.destination.isSubPage() -> slideInHorizontally(glide()) { it }
+    else -> tabEnter(motion)
+}
+
+internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageExit(motion: MelodixMotion, byTab: Boolean): ExitTransition = when {
     motion.reduced -> ExitTransition.None
+    byTab -> tabExit(motion)
     targetState.destination.isSubPage() -> slideOutHorizontally(glide()) { -(it * PARALLAX).toInt() } + fadeOut(glide(), targetAlpha = DIM)
-    else -> fadeOut(motion.effects())
+    else -> tabExit(motion)
 }
 
 /** Back by a press (the back button, an on-screen arrow, or a back gesture on Android 13 and older). */
-internal fun pagePopEnter(motion: MelodixMotion): EnterTransition =
-    if (motion.reduced) EnterTransition.None
-    else slideInHorizontally(glide()) { -(it * PARALLAX).toInt() } + fadeIn(glide(), initialAlpha = DIM)
+internal fun pagePopEnter(motion: MelodixMotion, byTab: Boolean): EnterTransition = when {
+    motion.reduced -> EnterTransition.None
+    byTab -> tabEnter(motion)
+    else -> slideInHorizontally(glide()) { -(it * PARALLAX).toInt() } + fadeIn(glide(), initialAlpha = DIM)
+}
 
-internal fun pagePopExit(motion: MelodixMotion): ExitTransition =
-    if (motion.reduced) ExitTransition.None else slideOutHorizontally(glide()) { it }
+internal fun pagePopExit(motion: MelodixMotion, byTab: Boolean): ExitTransition = when {
+    motion.reduced -> ExitTransition.None
+    byTab -> tabExit(motion)
+    else -> slideOutHorizontally(glide()) { it }
+}
 
 /** Back by dragging: the same movement, played at the finger's position. */
 internal fun pagePredictivePopEnter(motion: MelodixMotion): EnterTransition =

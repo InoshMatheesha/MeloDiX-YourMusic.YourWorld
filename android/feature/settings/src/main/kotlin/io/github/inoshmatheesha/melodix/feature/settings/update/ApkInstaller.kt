@@ -38,8 +38,13 @@ internal object ApkInstaller {
         runCatching { context.startActivity(intent) }
     }
 
+    /** Off after an install failed with the profile next to it, so trying again goes without. */
+    @Volatile
+    private var passProfile = true
+
     suspend fun install(context: Context, apk: File) = withContext(Dispatchers.IO) {
         _failed.value = false
+        val profile = if (passProfile) DexMetadata.of(apk, Build.VERSION.SDK_INT) else null
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -50,6 +55,13 @@ internal object ApkInstaller {
             session.openWrite("melodix.apk", 0, apk.length()).use { out ->
                 apk.inputStream().use { it.copyTo(out) }
                 session.fsync(out)
+            }
+            // Android pairs it with the APK by its name.
+            profile?.let {
+                session.openWrite("melodix.dm", 0, it.size.toLong()).use { out ->
+                    out.write(it)
+                    session.fsync(out)
+                }
             }
             val callback = PendingIntent.getBroadcast(
                 context,
@@ -63,6 +75,7 @@ internal object ApkInstaller {
     }
 
     internal fun reportFailure() {
+        passProfile = false
         _failed.value = true
     }
 }

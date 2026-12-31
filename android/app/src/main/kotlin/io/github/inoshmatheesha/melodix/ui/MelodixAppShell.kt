@@ -19,6 +19,7 @@ import io.github.inoshmatheesha.melodix.feature.player.NowPlayingLayer
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
@@ -35,9 +36,12 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
@@ -143,6 +147,13 @@ fun MelodixAppShell(
     openUpdates: Int = 0,
 ) {
     val navController = rememberNavController()
+    // Tells a tapped tab from Back, for the page transitions.
+    val tabSwitches = remember { TabSwitches() }
+    DisposableEffect(navController) {
+        navController.addOnDestinationChangedListener(tabSwitches)
+        onDispose { navController.removeOnDestinationChangedListener(tabSwitches) }
+    }
+    val choosePage = { route: Any -> tabSwitches.choose { navController.navigateToPage(route) } }
     val playerState by player.state.collectAsStateWithLifecycle()
     val showMiniPlayer = playerState.track != null
     val hazeState = rememberHazeState()
@@ -187,7 +198,7 @@ fun MelodixAppShell(
     BackHandler(enabled = moreOpen) { moreOpen = false }
 
     // The optional account: its page when signed in, otherwise the sheet that offers it.
-    val account by cloud.status.collectAsStateWithLifecycle()
+    val account by cloud.who.collectAsStateWithLifecycle(remember(cloud) { cloud.status.value.who() })
     var signInOpen by rememberSaveable { mutableStateOf(false) }
     val showAccount = {
         if (account.account == null) signInOpen = true else navController.navigate(AccountRoute) { launchSingleTop = true }
@@ -197,7 +208,7 @@ fun MelodixAppShell(
     val showUpdates = {
         moreOpen = false
         nowPlayingOpen = false
-        navController.navigateToPage(MelodixPage.Settings.route)
+        choosePage(MelodixPage.Settings.route)
         navController.navigate(UpdatesRoute) { launchSingleTop = true }
     }
     LaunchedEffect(openUpdates) { if (openUpdates > 0) showUpdates() }
@@ -244,6 +255,7 @@ fun MelodixAppShell(
     } + BottomBarItem(stringResource(R.string.tab_more), Icons.Rounded.MoreHoriz, Icons.Rounded.MoreHoriz, "tab_more")
 
     val motion = MelodixTheme.motion
+    val scope = rememberCoroutineScope()
     val canGoBack = backStackEntry != null && navController.previousBackStackEntry != null
     // With gesture navigation the left edge is Android's own back gesture: leave it to that.
     val systemOwnsEdge = WindowInsets.systemGestures.getLeft(density, LayoutDirection.Ltr) > 0
@@ -286,15 +298,15 @@ fun MelodixAppShell(
                     .nestedScroll(collapse.connection),
                 // iPhone-like: back slides the page away to the right, following a dragging finger
                 // (see PageTransitions.kt).
-                enterTransition = { pageEnter(motion) },
-                exitTransition = { pageExit(motion) },
-                popEnterTransition = { pagePopEnter(motion) },
-                popExitTransition = { pagePopExit(motion) },
+                enterTransition = { pageEnter(motion, tabSwitches.latest) },
+                exitTransition = { pageExit(motion, tabSwitches.latest) },
+                popEnterTransition = { pagePopEnter(motion, tabSwitches.latest) },
+                popExitTransition = { pagePopExit(motion, tabSwitches.latest) },
                 predictivePopEnterTransition = { _ -> pagePredictivePopEnter(motion) },
                 predictivePopExitTransition = { _ -> pagePredictivePopExit(motion) },
             ) {
                 homeScreen(
-                    onOpenLiked = { navController.navigateToPage(LikedRoute) },
+                    onOpenLiked = { choosePage(LikedRoute) },
                     onOpenRadio = { navController.navigate(RadioRoute) { launchSingleTop = true } },
                 )
                 radioScreen(onBack = { navController.popBackStack() })
@@ -350,7 +362,7 @@ fun MelodixAppShell(
                         islandTop = statusBarTop + IslandTopGap,
                         hint = stringResource(R.string.search_hint),
                         shortHint = stringResource(R.string.search_island_hint),
-                        onClick = { navController.navigateToPage(SearchRoute) },
+                        onClick = { choosePage(SearchRoute) },
                         modifier = Modifier.testTag("search_bar"),
                         account = if (account.available) {
                             { AccountCircle(status = account, onClick = showAccount, modifier = Modifier.fillMaxSize()) }
@@ -361,7 +373,7 @@ fun MelodixAppShell(
                 } else {
                     SearchPill(
                         hint = stringResource(R.string.search_hint),
-                        onClick = { navController.navigateToPage(SearchRoute) },
+                        onClick = { choosePage(SearchRoute) },
                         modifier = Modifier
                             .padding(top = statusBarTop + PillTopGap)
                             // Slides up and fades as the page scrolls down (drawing only, no recomposition).
@@ -381,8 +393,13 @@ fun MelodixAppShell(
                 currentPage = currentPage,
                 bottomOffset = bottomChrome,
                 onPick = { page ->
-                    moreOpen = false
-                    navController.navigateToPage(page.route)
+                    // Build the page while the sheet still stands still, then close it: both in
+                    // one frame made the closing stutter.
+                    choosePage(page.route)
+                    scope.launch {
+                        repeat(2) { withFrameNanos { } }
+                        moreOpen = false
+                    }
                 },
                 onDismiss = { moreOpen = false },
                 endOffset = moreEnd,
@@ -405,7 +422,7 @@ fun MelodixAppShell(
                             } else {
                                 moreOpen = false
                                 val page = tabs[index]
-                                if (page != currentPage) navController.navigateToPage(page.route)
+                                if (page != currentPage) choosePage(page.route)
                                 // Home tapped in the slim row: open the bar again too.
                                 collapse.expandBar()
                             }
@@ -442,7 +459,7 @@ fun MelodixAppShell(
                 // "+" in the queue: close the player and go find songs.
                 onAddSongs = {
                     nowPlayingOpen = false
-                    navController.navigateToPage(SearchRoute)
+                    choosePage(SearchRoute)
                 },
             )
 

@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 
 /** The app under test. The baselineprofile plugin passes its id; the fallback is the release id. */
@@ -35,11 +36,20 @@ fun MacrobenchmarkScope.backToHome() {
     waitForHome()
 }
 
+/**
+ * Makes gestures on [list] start and end clear of the screen's edges (the system's gestures),
+ * the search pill, the mini player and the tab bar: a drag that starts on the tab bar
+ * switches tabs instead of scrolling.
+ */
+private fun MacrobenchmarkScope.keepOffTheBars(list: UiObject2) {
+    val side = device.displayWidth / 5
+    list.setGestureMargins(side, device.displayHeight / 6, side, device.displayHeight / 4)
+}
+
 /** Flings the given screen's list down and back up, [times] times. */
 fun MacrobenchmarkScope.scrollScreen(screenTag: String, times: Int = 1) {
     val list = device.findObject(By.res(screenTag)) ?: return
-    // Keep clear of the system gesture areas at the edges.
-    list.setGestureMargin(device.displayWidth / 5)
+    keepOffTheBars(list)
     repeat(times) {
         list.fling(Direction.DOWN)
         device.waitForIdle()
@@ -55,7 +65,7 @@ fun MacrobenchmarkScope.scrollScreen(screenTag: String, times: Int = 1) {
 fun MacrobenchmarkScope.scrollHome() {
     waitForHome()
     val list = device.findObject(By.res("screen_home")) ?: return
-    list.setGestureMargin(device.displayWidth / 5)
+    keepOffTheBars(list)
     list.scroll(Direction.DOWN, 0.6f, 1_500)
     device.waitForIdle()
     list.scroll(Direction.UP, 0.6f, 1_500)
@@ -70,7 +80,10 @@ fun MacrobenchmarkScope.scrollHome() {
  */
 fun MacrobenchmarkScope.radio() {
     waitForHome()
-    device.findObject(By.res("screen_home"))?.scroll(Direction.UP, 1f)
+    device.findObject(By.res("screen_home"))?.let {
+        keepOffTheBars(it)
+        it.scroll(Direction.UP, 1f)
+    }
     open("home_radio", "screen_radio")
     device.findObject(By.res("radio_dial"))?.let { dial ->
         val b = dial.visibleBounds
@@ -97,7 +110,7 @@ fun MacrobenchmarkScope.nowPlaying() {
     device.wait(Until.hasObject(By.res("now_playing_queue")), TIMEOUT)
     open("now_playing_queue", "queue_list")
     device.findObject(By.res("queue_list"))?.let { list ->
-        list.setGestureMargin(device.displayWidth / 5)
+        keepOffTheBars(list)
         list.fling(Direction.DOWN)
         device.waitForIdle()
     }
@@ -144,8 +157,9 @@ private fun <T> MacrobenchmarkScope.repeatUntilRead(read: () -> T): T? {
 
 /**
  * A fresh install has nothing playing, so there is no mini player and no queue to drag.
- * This plays a searched song (autoplay then fills the queue) and waits for the queue.
- * It does nothing when a queue is already there.
+ * This plays a searched song (autoplay then fills the queue) and waits for the queue. When
+ * the search or the song does not come (offline, or YouTube turns this network away), it
+ * plays the phone's own songs instead. It does nothing when a queue is already there.
  */
 fun MacrobenchmarkScope.ensureQueue() {
     waitForHome()
@@ -159,8 +173,17 @@ fun MacrobenchmarkScope.ensureQueue() {
     backToHome()
     // Autoplay adds the next songs once the first one has started.
     open("tab_queue", "screen_queue")
-    device.wait(Until.hasObject(By.res("queue_handle")), 30_000)
+    if (device.wait(Until.hasObject(By.res("queue_handle")), 20_000) != true) playLocalSongs()
     open("tab_home", "screen_home")
+}
+
+/** Plays the songs on the phone, if there are any (put a few in Music/ first). */
+private fun MacrobenchmarkScope.playLocalSongs() {
+    device.executeShellCommand("pm grant $targetPackage android.permission.READ_MEDIA_AUDIO")
+    open("tab_more", "more_sheet")
+    open("more_local", "screen_local")
+    device.wait(Until.findObject(By.res("library_play")), TIMEOUT)?.click()
+    device.wait(Until.hasObject(By.res("mini_player")), TIMEOUT)
 }
 
 /** Search: open it, type a word, then go back to Home. */
@@ -178,6 +201,19 @@ fun MacrobenchmarkScope.settings() {
     open("more_settings", "screen_settings")
     scrollScreen("screen_settings")
     backToHome()
+    // From the sheet and back by the Home tab, the way most people leave it.
+    open("tab_more", "more_sheet")
+    open("more_settings", "screen_settings")
+    open("tab_home", "screen_home")
+}
+
+/** The sheet that offers the optional account, from the circle beside the search pill. */
+fun MacrobenchmarkScope.accountSheet() {
+    if (!device.hasObject(By.res("account_circle"))) return
+    device.findObject(By.res("account_circle"))?.click()
+    device.waitForIdle()
+    device.pressBack()
+    waitForHome()
 }
 
 /** Everything people do most: the Baseline Profile records the code these touch. */
@@ -190,4 +226,5 @@ fun MacrobenchmarkScope.mainJourney() {
     open("tab_home", "screen_home")
     search()
     settings()
+    accountSheet()
 }

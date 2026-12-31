@@ -37,7 +37,8 @@ class SettingsViewModel @Inject constructor(
     val settings: StateFlow<AppSettings> = repository.settings
 
     /** The optional account, for its row at the top. */
-    val account: StateFlow<CloudStatus> = cloud.status
+    val account: StateFlow<CloudStatus> = cloud.who
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), cloud.status.value.who())
 
     /** Shown next to Updates when a new version was found. */
     val update: StateFlow<UpdateState> = updates.state

@@ -73,7 +73,10 @@ data class CloudStatus(
     val lastSync: Long = 0,
     val devices: List<DeviceLine> = emptyList(),
     val showInvite: Boolean = false,
-)
+) {
+    /** Only whether there can be an account and whose it is: the rest changes every few seconds while music plays. */
+    fun who() = CloudStatus(available = available, account = account)
+}
 
 /**
  * The optional account: signing in with Google, and keeping this phone and the user's
@@ -124,6 +127,9 @@ class CloudSync @Inject constructor(
             showInvite = setup.enabled && s.account == null && !s.inviteAnswered,
         )
     }.stateIn(scope, SharingStarted.WhileSubscribed(5_000), CloudStatus())
+
+    /** [CloudStatus.who], for what is on screen all the time: it changes only when someone signs in or out. */
+    val who: Flow<CloudStatus> = status.map { it.who() }.distinctUntilChanged()
 
     init {
         if (setup.enabled) watch(db) else standAlone()

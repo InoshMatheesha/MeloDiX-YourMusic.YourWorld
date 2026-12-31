@@ -22,6 +22,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
             compileOptions { isCoreLibraryDesugaringEnabled = true }
         }
         dependencies { add("coreLibraryDesugaring", libs.lib("desugar-jdk-libs-nio")) }
+        embedBaselineProfile("release")
         addUnitTestDependencies()
     }
 }

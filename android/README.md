@@ -119,7 +119,19 @@ With a phone or emulator connected:
 ./gradlew :baselineprofile:connectedBenchmarkReleaseAndroidTest
 ```
 
-Commit the regenerated profile after big UI changes. On an emulator add
+Commit the regenerated profile after big UI changes: parts it does not name run uncompiled,
+which shows as stutter. Put a few songs in the phone's `Music/` first; the recording plays them
+when online search does not answer.
+
+The profile only helps once Android has compiled the app with it, so release builds carry it
+inside the APK (`EmbeddedProfile.kt` in build-logic): Android 15 and newer then compile Melodix
+while installing it. On Android 9 to 14 the updater in Settings takes it out of the downloaded
+APK and hands it to the installer (`DexMetadata.kt`). An APK opened by hand there is compiled
+later, when the phone is idle on a charger. To check, `adb shell dumpsys package dexopt` says
+`speed-profile` for compiled and `verify` for not (Android 9 always says `speed-profile`: look
+at the size of `oat/<abi>/base.odex` next to the installed APK, about 12 MB against 0.2 MB).
+
+On an emulator add
 `-P android.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR`
 to the benchmark command (emulator numbers are only a rough guide).
 

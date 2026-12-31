@@ -39,6 +39,7 @@ import io.github.inoshmatheesha.melodix.core.data.home.HomeFeed
 import io.github.inoshmatheesha.melodix.core.data.home.HomeRules
 import io.github.inoshmatheesha.melodix.core.model.Collection
 import io.github.inoshmatheesha.melodix.core.model.Track
+import io.github.inoshmatheesha.melodix.core.ui.component.rememberBuildSteps
 import io.github.inoshmatheesha.melodix.core.ui.component.SectionHeader
 import io.github.inoshmatheesha.melodix.core.ui.component.ShimmerHost
 import io.github.inoshmatheesha.melodix.core.ui.theme.LocalBottomChromePadding
@@ -65,15 +66,20 @@ internal fun HomeScreen(
     val onAirLive by viewModel.onAirLive.collectAsStateWithLifecycle()
     // Before the database answers (a moment), everything is "being fetched".
     val feed = loaded ?: HomeFeed(refreshing = true)
-    // Home is usable once the saved rows are on screen (fresh ones may still be loading
-    // behind skeletons). This marks the end of "time to full display" for startup.
-    ReportDrawnWhen { loaded != null }
 
     val topPadding = LocalTopChromePadding.current
     val bottomPadding = LocalBottomChromePadding.current
     val listState = rememberLazyListState()
     val forYouRow = rememberLazyListState()
     val rows = remember { RowStates() }
+    // Home is the heaviest page: For you first, then the quick picks, then the rows below.
+    val built = rememberBuildSteps(
+        steps = 3,
+        atOnce = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0,
+    )
+    // Home is usable once the saved rows are on screen (fresh ones may still be loading
+    // behind skeletons). This marks the end of "time to full display" for startup.
+    ReportDrawnWhen { loaded != null && built == 3 }
 
     val discoveryTitles = DiscoveryRow.entries.associateWith { stringResource(it.titleRes) }
 
@@ -107,6 +113,7 @@ internal fun HomeScreen(
                 )
             }
 
+            if (built < 2) return@LazyColumn
             item(key = "quickTitle", contentType = "header") {
                 SectionHeader(stringResource(R.string.home_quick), icon = Icons.Rounded.Home)
             }
@@ -114,6 +121,7 @@ internal fun HomeScreen(
                 QuickPicksGrid(picks = feed.quickPicks, onOpenLiked = onOpenLiked, onPlay = viewModel::playSong)
             }
 
+            if (built < 3) return@LazyColumn
             // The song's name, with "Because you listened to" in a small line above it.
             val becauseOf = feed.becauseOf?.title
             songRowWith(

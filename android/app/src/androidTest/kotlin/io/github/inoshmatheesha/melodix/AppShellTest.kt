@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -52,6 +54,46 @@ class AppShellTest {
 
         compose.onNodeWithTag("tab_home").performClick()
         compose.onNodeWithTag("screen_home").assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingHomeFadesLikeTheOtherTabs() {
+        compose.onNodeWithTag("tab_playlists").performClick()
+        compose.onNodeWithTag("screen_playlists").assertIsDisplayed()
+
+        val slid = homeSlidWhile { compose.onNodeWithTag("tab_home").performClick() }
+        compose.onNodeWithTag("screen_home").assertIsDisplayed()
+        assertTrue("Home came in from $slid of its width to the left", slid < 0.02f)
+    }
+
+    @Test
+    fun backStillSlidesHomeIn() {
+        compose.onNodeWithTag("tab_playlists").performClick()
+        compose.onNodeWithTag("screen_playlists").assertIsDisplayed()
+
+        val slid = homeSlidWhile {
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        }
+        compose.onNodeWithTag("screen_home").assertIsDisplayed()
+        assertTrue("Home only came from $slid of its width to the left", slid > 0.1f)
+    }
+
+    /** Plays the change frame by frame; how far left of its place Home was at most, as a part of the screen's width. */
+    private fun homeSlidWhile(change: () -> Unit): Float {
+        val width = compose.activity.window.decorView.width
+        var furthest = 0f
+        compose.mainClock.autoAdvance = false
+        try {
+            change()
+            repeat(60) {
+                compose.mainClock.advanceTimeByFrame()
+                compose.onAllNodesWithTag("screen_home").fetchSemanticsNodes(atLeastOneRootRequired = false)
+                    .forEach { furthest = maxOf(furthest, -it.positionInRoot.x / width) }
+            }
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        return furthest
     }
 
     @Test

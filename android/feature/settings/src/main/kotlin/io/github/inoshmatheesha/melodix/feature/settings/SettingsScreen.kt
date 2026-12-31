@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Animation
@@ -56,6 +57,7 @@ import io.github.inoshmatheesha.melodix.core.ui.component.MelodixLogo
 import io.github.inoshmatheesha.melodix.core.ui.component.NavRow
 import io.github.inoshmatheesha.melodix.core.ui.component.ScreenTitle
 import io.github.inoshmatheesha.melodix.core.ui.component.SegmentedPills
+import io.github.inoshmatheesha.melodix.core.ui.component.rememberBuildSteps
 import io.github.inoshmatheesha.melodix.core.ui.theme.LocalBottomChromePadding
 import io.github.inoshmatheesha.melodix.core.ui.theme.LocalTopChromePadding
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
@@ -116,7 +118,15 @@ internal fun SettingsScreen(
 ) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
 
+    val listState = rememberLazyListState()
+    // The top of the page first, then the look, then the rest.
+    val built = rememberBuildSteps(
+        steps = 3,
+        atOnce = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0,
+    )
+
     LazyColumn(
+        state = listState,
         modifier = Modifier
             .fillMaxSize()
             .testTag("screen_settings"),
@@ -140,6 +150,7 @@ internal fun SettingsScreen(
             }
         }
 
+        if (built < 2) return@LazyColumn
         item(key = "lookTitle") { GroupTitle(stringResource(R.string.settings_group_look)) }
         item(key = "look") {
             CardGroup {
@@ -173,6 +184,7 @@ internal fun SettingsScreen(
             }
         }
 
+        if (built < 3) return@LazyColumn
         item(key = "playerTitle") { GroupTitle(stringResource(R.string.settings_group_player)) }
         item(key = "player") {
             CardGroup {
