@@ -845,6 +845,16 @@ impl View {
 
     fn set_links(&mut self, ui: &Ui, core: &Core, f: &mut Form) {
         let s = &core.lib.settings;
+        if crate::sync::available() {
+            f.title(self, ui, "Account");
+            let (name, desc, label) = match &core.cloud.state.account {
+                Some(a) => (a.name.clone(), "Your phone and PC stay the same", "Open"),
+                None => ("Sign in with Google".into(), "Optional. Keeps your phone and PC the same.", "Sign in"),
+            };
+            if f.action(self, ui, "person", &name, desc, label) {
+                self.sheet = Some(Sheet::Account(Default::default()));
+            }
+        }
         let state = if !s.discord { "Off" } else if discord::connected() { "Connected" } else { "Waiting for Discord to open" };
         f.title(self, ui, "Discord");
         if f.toggle(self, ui, "Discord Rich Presence", state, s.discord) {

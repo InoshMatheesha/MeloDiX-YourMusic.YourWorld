@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.inoshmatheesha.melodix.core.data.library.LikedSongs
+import io.github.inoshmatheesha.melodix.core.data.sync.CloudSync
 import io.github.inoshmatheesha.melodix.core.player.PlayerConnection
 import io.github.inoshmatheesha.melodix.core.player.PlayerState
 import io.github.inoshmatheesha.melodix.core.ui.component.MiniPlayer
@@ -95,6 +96,9 @@ import io.github.inoshmatheesha.melodix.core.ui.component.TrackMenuOpener
 import io.github.inoshmatheesha.melodix.feature.player.navigation.queueScreen
 import io.github.inoshmatheesha.melodix.feature.search.navigation.SearchRoute
 import io.github.inoshmatheesha.melodix.feature.search.navigation.searchScreen
+import io.github.inoshmatheesha.melodix.feature.settings.account.AccountCircle
+import io.github.inoshmatheesha.melodix.feature.settings.account.SignInSheet
+import io.github.inoshmatheesha.melodix.feature.settings.navigation.AccountRoute
 import io.github.inoshmatheesha.melodix.feature.settings.navigation.ImportRoute
 import io.github.inoshmatheesha.melodix.feature.settings.navigation.UpdatesRoute
 import io.github.inoshmatheesha.melodix.feature.settings.navigation.settingsScreen
@@ -133,6 +137,7 @@ fun MelodixAppShell(
     versionName: String,
     player: PlayerConnection,
     liked: LikedSongs,
+    cloud: CloudSync,
     updateToShow: AppRelease? = null,
     onUpdateShown: (AppRelease) -> Unit = {},
     openUpdates: Int = 0,
@@ -155,7 +160,8 @@ fun MelodixAppShell(
         destination?.hasRoute(PlaylistRoute::class) == true -> MelodixPage.Playlists
         // Radio opens from Home, so Home stays lit in the tab bar.
         destination?.hasRoute(RadioRoute::class) == true -> MelodixPage.Home
-        destination?.hasRoute(UpdatesRoute::class) == true || destination?.hasRoute(ImportRoute::class) == true -> MelodixPage.Settings
+        destination?.hasRoute(UpdatesRoute::class) == true || destination?.hasRoute(ImportRoute::class) == true ||
+            destination?.hasRoute(AccountRoute::class) == true -> MelodixPage.Settings
         else -> MelodixPage.entries.firstOrNull { destination?.hasRoute(it.routeClass) == true }
     }
     val onSearch = destination?.hasRoute(SearchRoute::class) == true
@@ -179,6 +185,13 @@ fun MelodixAppShell(
     SideEffect { if (!moreOpen) lastSelected = selected }
 
     BackHandler(enabled = moreOpen) { moreOpen = false }
+
+    // The optional account: its page when signed in, otherwise the sheet that offers it.
+    val account by cloud.status.collectAsStateWithLifecycle()
+    var signInOpen by rememberSaveable { mutableStateOf(false) }
+    val showAccount = {
+        if (account.account == null) signInOpen = true else navController.navigate(AccountRoute) { launchSingleTop = true }
+    }
 
     // Settings > Updates, over whatever is open (Back returns to Settings).
     val showUpdates = {
@@ -291,11 +304,12 @@ fun MelodixAppShell(
                     onBack = { navController.popBackStack() },
                 )
                 queueScreen()
-                wrappedScreen()
+                wrappedScreen(onSignIn = showAccount)
                 settingsScreen(
                     versionName = versionName,
                     onOpenUpdates = { navController.navigate(UpdatesRoute) },
                     onOpenImport = { navController.navigate(ImportRoute) },
+                    onOpenAccount = showAccount,
                     onBack = { navController.popBackStack() },
                 )
             }
@@ -338,6 +352,11 @@ fun MelodixAppShell(
                         shortHint = stringResource(R.string.search_island_hint),
                         onClick = { navController.navigateToPage(SearchRoute) },
                         modifier = Modifier.testTag("search_bar"),
+                        account = if (account.available) {
+                            { AccountCircle(status = account, onClick = showAccount, modifier = Modifier.fillMaxSize()) }
+                        } else {
+                            null
+                        },
                     )
                 } else {
                     SearchPill(
@@ -430,6 +449,19 @@ fun MelodixAppShell(
             // The song menu, above Now Playing too.
             TrackMenuSheet(request = menuRequest, onDismiss = { menuRequest = null })
 
+            if (signInOpen) {
+                SignInSheet(
+                    onDismiss = {
+                        signInOpen = false
+                        cloud.seen()
+                    },
+                    onSignedIn = {
+                        signInOpen = false
+                        navController.navigate(AccountRoute) { launchSingleTop = true }
+                    },
+                )
+            }
+
             // A new version: the island drops out of the top (where the camera is), above everything.
             UpdateIsland(
                 release = updateToShow,
@@ -505,6 +537,8 @@ private fun ShellMiniPlayer(
  * back stack (so Back returns there), and each page keeps its scroll position.
  */
 private fun NavController.navigateToPage(route: Any) {
+    // The account can be opened from Home. It is not kept there, or the Home tab would lead back to it.
+    if (currentDestination?.hasRoute(AccountRoute::class) == true) popBackStack()
     navigate(route) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true

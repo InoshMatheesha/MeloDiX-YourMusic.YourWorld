@@ -15,16 +15,33 @@ pub fn no_window(c: &mut std::process::Command) {
     let _ = c;
 }
 
+// Days since 1970.
+pub fn day_number(y: i32, m: u32, d: u32) -> i32 {
+    // Counts years from March, so leap days fall at the end.
+    let (y, m, d) = (if m <= 2 { y - 1 } else { y }, m as i32, d as i32);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468
+}
+
+// Year, month and day of a day number.
+pub fn day_date(n: i32) -> (i32, u32, u32) {
+    let z = n + 719468;
+    let era = z.div_euclid(146097);
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    (yoe + era * 400 + (m <= 2) as i32, m as u32, (doy - (153 * mp + 2) / 5 + 1) as u32)
+}
+
 // "2026-12-14T10:00:00Z" as milliseconds since 1970, 0 when unreadable.
 pub fn iso_ms(s: &str) -> f64 {
     let n = |a: usize, b: usize| s.get(a..b).and_then(|t| t.parse::<i64>().ok());
     let (Some(y), Some(m), Some(d)) = (n(0, 4), n(5, 7), n(8, 10)) else { return 0.0 };
-    // Counts years from March, so leap days fall at the end.
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
-    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
+    let days = day_number(y as i32, m as u32, d as u32) as i64;
     let secs = n(11, 13).unwrap_or(0) * 3600 + n(14, 16).unwrap_or(0) * 60 + n(17, 19).unwrap_or(0);
     ((days * 86400 + secs) * 1000) as f64
 }
@@ -204,6 +221,11 @@ mod tests {
         assert_eq!(super::iso_ms("1970-01-02T00:00:01Z"), 86401000.0);
         assert_eq!(super::iso_ms("2024-02-29T12:00:00Z"), 1709208000000.0);
         assert_eq!(super::iso_ms("soon"), 0.0);
+        for n in [-1, 0, 59, 19781, 20816, 20880] {
+            let (y, m, d) = super::day_date(n);
+            assert_eq!(super::day_number(y, m, d), n);
+        }
+        assert_eq!(super::day_date(19782), (2024, 2, 29));
     }
     #[test]
     fn known_hashes() {

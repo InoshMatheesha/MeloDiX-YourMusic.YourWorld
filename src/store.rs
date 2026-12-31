@@ -57,17 +57,31 @@ pub fn load() -> Library {
         }
         lib.imported = true;
     }
+    lib.make_days();
     lib
 }
 
+// Taken together with a copy of the library: saves run side by side, and an older copy
+// must not replace a newer one.
+pub fn order() -> u64 {
+    static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 // Write to a side file first so a crash never leaves half a library.
-pub fn save(lib: &Library) -> anyhow::Result<()> {
+pub fn save(lib: &Library, order: u64) -> anyhow::Result<()> {
+    static LAST: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
+    let mut last = LAST.lock().unwrap();
+    if order < *last {
+        return Ok(());
+    }
     let (f, tmp) = (file(), file().with_extension(format!("{}.tmp", std::process::id())));
     std::fs::write(&tmp, serde_json::to_vec(lib)?)?;
     if f.exists() {
         let _ = std::fs::copy(&f, f.with_extension("bak"));
     }
     std::fs::rename(tmp, f)?;
+    *last = order;
     Ok(())
 }
 
@@ -122,6 +136,7 @@ pub fn import_old(lib: &mut Library, path: &Path) {
                 id: p["id"].as_str().map(str::to_string).unwrap_or_else(|| format!("pl{i}")),
                 name: p["name"].as_str().unwrap_or("Playlist").to_string(),
                 tracks: tracks(&p["tracks"]),
+                ..Default::default()
             })
             .collect();
     }
@@ -337,6 +352,7 @@ impl Library {
             r.1 += secs;
             b.songs = b.list.len() as u64;
         }
+        self.add_day(t, plays, secs);
     }
     pub fn push_history(&mut self, t: &Track) {
         self.history.retain(|x| !x.same(t));

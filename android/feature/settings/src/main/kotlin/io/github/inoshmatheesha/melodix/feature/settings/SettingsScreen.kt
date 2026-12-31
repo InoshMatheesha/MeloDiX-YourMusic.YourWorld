@@ -1,5 +1,7 @@
 package io.github.inoshmatheesha.melodix.feature.settings
 
+import io.github.inoshmatheesha.melodix.core.data.sync.CloudStatus
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -63,6 +65,7 @@ internal fun SettingsRoute(
     versionName: String,
     onOpenUpdates: () -> Unit,
     onOpenImport: () -> Unit,
+    onOpenAccount: () -> Unit,
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -70,6 +73,7 @@ internal fun SettingsRoute(
     val cleared by viewModel.cleared.collectAsStateWithLifecycle()
     val artwork by viewModel.artwork.collectAsStateWithLifecycle()
     val update by viewModel.update.collectAsStateWithLifecycle()
+    val account by viewModel.account.collectAsStateWithLifecycle()
     SettingsScreen(
         versionName = versionName,
         settings = settings,
@@ -86,6 +90,8 @@ internal fun SettingsRoute(
         },
         onOpenUpdates = onOpenUpdates,
         onOpenImport = onOpenImport,
+        account = account,
+        onOpenAccount = onOpenAccount,
     )
 }
 
@@ -105,6 +111,8 @@ internal fun SettingsScreen(
     newVersion: String?,
     onOpenUpdates: () -> Unit,
     onOpenImport: () -> Unit,
+    account: CloudStatus = CloudStatus(),
+    onOpenAccount: () -> Unit = {},
 ) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
 
@@ -116,6 +124,21 @@ internal fun SettingsScreen(
     ) {
         item(key = "title") { ScreenTitle(title = stringResource(R.string.settings_title)) }
         item(key = "hero") { AppCard(versionName) }
+
+        if (account.available) {
+            item(key = "accountTitle") { GroupTitle(stringResource(R.string.account_group)) }
+            item(key = "account") {
+                CardGroup {
+                    NavRow(
+                        title = account.account?.name ?: stringResource(R.string.account_sign_in_row),
+                        subtitle = account.account?.email ?: stringResource(R.string.account_sign_in_row_text),
+                        icon = Icons.Rounded.Person,
+                        onClick = onOpenAccount,
+                        modifier = Modifier.testTag("settings_account"),
+                    )
+                }
+            }
+        }
 
         item(key = "lookTitle") { GroupTitle(stringResource(R.string.settings_group_look)) }
         item(key = "look") {

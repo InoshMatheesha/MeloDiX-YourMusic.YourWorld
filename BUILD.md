@@ -11,11 +11,12 @@ its own guide.
 | Files in `src/` | What they do |
 | :-- | :-- |
 | `main.rs`, `app.rs` | Start, window, shortcuts, and the link between interface and player |
-| `shell.rs`, `pages.rs`, `settings.rs`, `popups.rs`, `sheets.rs` | The screens |
+| `shell.rs`, `pages.rs`, `settings.rs`, `popups.rs`, `sheets.rs`, `account.rs` | The screens |
 | `kit.rs`, `gfx.rs`, `glass.rs`, `theme.rs`, `icons.rs`, `packs.rs`, `viz.rs`, `media.rs` | Drawing: widgets, effects, colors, icons, visualizers, banners |
 | `player.rs`, `audio.rs`, `dsp.rs` | Queue and library, playback, equalizer and effects |
 | `net.rs`, `cloud.rs`, `stream.rs`, `imports.rs` | YouTube Music, YouTube, SoundCloud, streaming and downloads, playlist imports |
 | `lastfm.rs`, `discord.rs`, `win.rs` | Last.fm, Discord, and the Windows parts (tray, media keys, startup) |
+| `sync.rs` | The optional account: joins this library with the user's other devices |
 | `updates.rs` | Finds, checks and installs new versions |
 | `tongue.rs` | Interface languages. `build.rs` collects the words |
 | `store.rs`, `model.rs`, `util.rs` | Saved data |
@@ -59,6 +60,28 @@ target\release\melodix.exe
 
 It plays at volume 0 and closes itself. Never release a build with this feature: it
 also lets `MELODIX_RELEASES` point the updater at a test server.
+
+## Signing in with Google
+
+The optional account keeps the Windows and Android apps the same through a hidden folder
+in the user's own Google Drive (`drive.appdata`, which cannot see other files). There is no
+Melodix server. A build shows it only when it knows Google's client for this app:
+
+```powershell
+$env:MELODIX_GOOGLE_ID = '....apps.googleusercontent.com'   # client of the type "Desktop app"
+$env:MELODIX_GOOGLE_SECRET = '...'
+```
+
+For releases put both lines in `signing/local.ps1` (git-ignored); never commit them. The
+Android side, and how the Google Cloud project is set up, is in
+[android/README.md](android/README.md#signing-in).
+
+To try it without Google, run `python scripts/pretend_drive.py` and start a debug build (or
+one with the feature `tour`) with `MELODIX_PRETEND_DRIVE=http://127.0.0.1:8765/`.
+
+How libraries join is written twice, in `src/sync.rs` and in the Android app's
+`SyncRules.kt`. Both are tested against the same examples
+(`android/core/data/src/test/resources/sync/examples.json`), so change them together.
 
 ## Code signing
 

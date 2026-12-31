@@ -237,6 +237,10 @@ impl View {
             self.focus_search = true;
             ui.ctx().request_repaint();
         }
+        if crate::sync::available() && self.page == Page::Home {
+            let x = if core.lib.settings.search_pos == "right" { r.left() - 32.0 } else { r.right() + 32.0 };
+            self.account_circle(ui, core, pos2(x, 67.0), 1.0 - k);
+        }
         // Ask for suggestions once typing pauses.
         if self.suggest_open && self.asked != self.query && self.time - self.typed_at > 0.18 {
             self.asked = self.query.clone();

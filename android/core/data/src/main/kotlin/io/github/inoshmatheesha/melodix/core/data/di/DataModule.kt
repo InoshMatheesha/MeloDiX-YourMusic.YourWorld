@@ -29,6 +29,7 @@ import io.github.inoshmatheesha.melodix.core.model.PlayLog
 import io.github.inoshmatheesha.melodix.core.model.PlaybackPrefs
 import io.github.inoshmatheesha.melodix.core.model.StationFeed
 import io.github.inoshmatheesha.melodix.core.data.radio.RadioStations
+import io.github.inoshmatheesha.melodix.core.data.sync.SyncStore
 import io.github.inoshmatheesha.melodix.core.data.settings.SettingsRepository
 import javax.inject.Singleton
 
@@ -73,6 +74,11 @@ object DataModule {
 
     @Provides
     fun dailyStats(db: MelodixDatabase): DailyStatsDao = db.dailyStats()
+
+    /** Sync state stays out of backups: a phone restored from one must not pass for the old phone. */
+    @Provides
+    @Singleton
+    fun syncStore(@ApplicationContext context: Context): SyncStore = SyncStore(context.noBackupFilesDir.resolve("sync"))
 }
 
 @Module

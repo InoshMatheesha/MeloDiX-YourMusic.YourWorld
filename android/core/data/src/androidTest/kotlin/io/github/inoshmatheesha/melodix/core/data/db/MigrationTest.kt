@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -64,6 +65,10 @@ class MigrationTest {
             assertEquals(60_000L, stat.listenedMs)
             // Played at noon on 1970-01-01 (UTC): that date in any time zone.
             assertEquals(0, stat.lastDay)
+            // 3 → 4: the old listen is this phone's own, playlists have no shared id yet, no other devices.
+            assertEquals("", db.sync().ownPlays(10).single().device)
+            assertEquals(null, db.sync().playlists().single().uid)
+            assertTrue(db.dailyStats().otherTotals(Int.MIN_VALUE, Int.MAX_VALUE).first().isEmpty())
         } finally {
             db.close()
         }

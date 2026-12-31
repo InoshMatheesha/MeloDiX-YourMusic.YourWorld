@@ -123,6 +123,49 @@ Commit the regenerated profile after big UI changes. On an emulator add
 `-P android.testInstrumentationRunnerArguments.androidx.benchmark.suppressErrors=EMULATOR`
 to the benchmark command (emulator numbers are only a rough guide).
 
+## Signing in
+
+Optional: "Continue with Google" keeps this app and Melodix for Windows the same (liked
+songs, playlists, history, one Wrapped). Each device writes one file into a hidden folder in
+the user's own Google Drive and reads the others' (`core/data/.../sync`). Without signing in
+nothing changes. The rules for joining are shared with `src/sync.rs`; after changing them,
+write the examples again and run both apps' tests:
+
+```sh
+MELODIX_WRITE_EXAMPLES=1 ./gradlew :core:data:testDebugUnitTest --tests "*SharedExamplesTest*"
+```
+
+It stays hidden until `melodix.googleSignIn=true` in `gradle.properties`. Before that, one
+Google Cloud project needs:
+
+1. the Google Drive API switched on;
+2. a consent screen for external users with the scope `.../auth/drive.appdata`, published
+   ("In production"; while it is "Testing", only listed testers get in, for 7 days at a time);
+3. a client "Android" for `io.github.inoshmatheesha.melodix` with the release key's SHA-1, and
+   one for `io.github.inoshmatheesha.melodix.debug` with the debug key's SHA-1;
+4. a client "Desktop app" for Windows (see [BUILD.md](../BUILD.md#signing-in-with-google)).
+
+All clients must be in the same project, or the apps cannot see each other's files.
+
+### Taking signing in out again
+
+Switch it off and release an update; don't revert the commit. The database already moved to
+version 4, and an app that only knows version 3 cannot open it.
+
+- **Android:** `melodix.googleSignIn=false` in `gradle.properties`.
+- **Windows:** `MELODIX_GOOGLE_ID` empty or gone from `signing/local.ps1`.
+  `scripts/build-release.ps1` says whether sign-in is on.
+
+After that update nothing about accounts is shown and nothing syncs. Everybody keeps the
+music, playlists and history on each device, and Wrapped counts that device only. The hidden
+folder stays in the user's Drive until they delete it (Google Drive, Settings, Manage apps).
+
+To try it without Google (debug builds): run `python scripts/pretend_drive.py` on the PC and
+
+```sh
+adb shell "run-as io.github.inoshmatheesha.melodix.debug sh -c 'echo http://10.0.2.2:8765/ > files/pretend-drive'"
+```
+
 ## Updates, moving up from 2.x, import and export
 
 **Updates.** The updater looks at this repo's GitHub releases for an APK whose name starts
@@ -150,8 +193,8 @@ data, song cache) is deleted, often hundreds of MB. Songs it copied into its own
 ## Network
 
 The app only talks to the music sources, LRCLIB (lyrics), cover image hosts and
-GitHub Releases (updates), plus a Spotify playlist's public page when you paste its link.
-Nothing else.
+GitHub Releases (updates), plus a Spotify playlist's public page when you paste its link
+and Google Drive once you sign in. Nothing else.
 
 ## Licence
 

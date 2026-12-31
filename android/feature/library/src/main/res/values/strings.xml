@@ -53,7 +53,7 @@
     <string name="library_delete_playlist_title">Delete this playlist?</string>
     <string name="library_delete_playlist_body">\"%1$s\" and its song list will be gone. The songs stay in your library.</string>
     <string name="library_clear_history_title">Clear your history?</string>
-    <string name="library_clear_history_body">Every listen is forgotten. Home\'s personal rows and Wrapped start again from nothing.</string>
+    <string name="library_clear_history_body">Every listen is forgotten. Home\'s personal rows and Wrapped start again from nothing. If you are signed in, the history on your other devices is cleared too.</string>
 
     <!-- Downloads -->
     <string name="library_download_waiting">Waiting for a connection…</string>

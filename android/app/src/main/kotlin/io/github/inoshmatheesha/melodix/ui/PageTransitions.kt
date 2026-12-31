@@ -18,6 +18,7 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixMotion
 import io.github.inoshmatheesha.melodix.feature.home.navigation.RadioRoute
 import io.github.inoshmatheesha.melodix.feature.library.navigation.PlaylistRoute
+import io.github.inoshmatheesha.melodix.feature.settings.navigation.AccountRoute
 import io.github.inoshmatheesha.melodix.feature.settings.navigation.ImportRoute
 import io.github.inoshmatheesha.melodix.feature.settings.navigation.UpdatesRoute
 
@@ -39,7 +40,8 @@ import io.github.inoshmatheesha.melodix.feature.settings.navigation.UpdatesRoute
 /** A page opened from inside another one, rather than a tab or a page from the More sheet. */
 private fun NavDestination.isSubPage(): Boolean =
     hasRoute(PlaylistRoute::class) || hasRoute(RadioRoute::class) ||
-        hasRoute(UpdatesRoute::class) || hasRoute(ImportRoute::class)
+        hasRoute(UpdatesRoute::class) || hasRoute(ImportRoute::class) ||
+        hasRoute(AccountRoute::class)
 
 internal fun AnimatedContentTransitionScope<NavBackStackEntry>.pageEnter(motion: MelodixMotion): EnterTransition = when {
     motion.reduced -> EnterTransition.None

@@ -22,6 +22,8 @@ dependencies {
     api(libs.androidx.work.runtime)
     implementation(libs.okhttp)
     implementation(libs.androidx.core.ktx)
+    // "Continue with Google" (optional sign-in for syncing).
+    implementation(libs.play.services.auth)
     ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.okhttp.mockwebserver3)

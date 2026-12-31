@@ -1,5 +1,6 @@
 package io.github.inoshmatheesha.melodix.feature.wrapped
 
+import io.github.inoshmatheesha.melodix.core.ui.component.PillStyle
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -78,10 +79,11 @@ import kotlin.math.roundToLong
  * updates while music plays (the player writes the time heard every few seconds).
  */
 @Composable
-internal fun WrappedRoute(viewModel: WrappedViewModel = hiltViewModel()) {
+internal fun WrappedRoute(onSignIn: () -> Unit, viewModel: WrappedViewModel = hiltViewModel()) {
     val period by viewModel.period.collectAsStateWithLifecycle()
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val firstDay by viewModel.firstDay.collectAsStateWithLifecycle()
+    val showInvite by viewModel.showInvite.collectAsStateWithLifecycle()
     WrappedScreen(
         period = period,
         summary = summary,
@@ -89,6 +91,9 @@ internal fun WrappedRoute(viewModel: WrappedViewModel = hiltViewModel()) {
         onPeriod = viewModel::setPeriod,
         onPlay = viewModel::play,
         onReset = viewModel::reset,
+        showInvite = showInvite,
+        onJoin = onSignIn,
+        onNotNow = viewModel::answerInvite,
     )
 }
 
@@ -100,6 +105,9 @@ internal fun WrappedScreen(
     onPeriod: (WrappedPeriod) -> Unit,
     onPlay: (List<io.github.inoshmatheesha.melodix.core.model.Track>, Int) -> Unit,
     onReset: () -> Unit,
+    showInvite: Boolean = false,
+    onJoin: () -> Unit = {},
+    onNotNow: () -> Unit = {},
 ) {
     val spacing = MelodixTheme.spacing
     var confirmReset by rememberSaveable { mutableStateOf(false) }
@@ -139,6 +147,7 @@ internal fun WrappedScreen(
                     )
                 }
                 item(key = "stats", contentType = "stats") { StatGrid(summary) }
+                if (showInvite) item(key = "invite", contentType = "invite") { Invite(onJoin, onNotNow, Modifier.animateItem()) }
                 panel(
                     key = "tracks",
                     title = { stringResource(R.string.wrapped_top_tracks) },
@@ -200,6 +209,35 @@ internal fun WrappedScreen(
             dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(stringResource(R.string.wrapped_cancel)) } },
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         )
+    }
+}
+
+/** The one invite to sign in, where it means something: under the numbers of this phone only. */
+@Composable
+private fun Invite(onJoin: () -> Unit, onNotNow: () -> Unit, modifier: Modifier = Modifier) {
+    val spacing = MelodixTheme.spacing
+    val shape = RoundedCornerShape(20.dp)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = spacing.page, vertical = spacing.s)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, Color.White.copy(alpha = 0.07f), shape)
+            .padding(18.dp)
+            .testTag("wrapped_invite"),
+    ) {
+        Text(stringResource(R.string.wrapped_invite_title), style = MaterialTheme.typography.titleLarge)
+        Text(
+            stringResource(R.string.wrapped_invite_text),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            PillButton(stringResource(R.string.wrapped_invite_no), onNotNow, Modifier.weight(1f).testTag("wrapped_invite_no"))
+            PillButton(stringResource(R.string.wrapped_invite_yes), onJoin, Modifier.weight(1f).testTag("wrapped_invite_yes"), style = PillStyle.Filled)
+        }
     }
 }
 

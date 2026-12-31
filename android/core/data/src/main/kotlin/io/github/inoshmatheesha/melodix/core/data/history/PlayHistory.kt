@@ -5,6 +5,7 @@ import io.github.inoshmatheesha.melodix.core.data.db.PlayDao
 import io.github.inoshmatheesha.melodix.core.data.db.PlayEntity
 import io.github.inoshmatheesha.melodix.core.data.db.TrackPlays
 import io.github.inoshmatheesha.melodix.core.data.library.HistoryEntry
+import io.github.inoshmatheesha.melodix.core.data.sync.SyncStore
 import io.github.inoshmatheesha.melodix.core.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,7 @@ data class PlayCount(val track: Track, val plays: Int, val lastPlayed: Long)
  * see ListenCounter). Home builds its personal rows from it.
  */
 @Singleton
-class PlayHistory @Inject constructor(private val dao: PlayDao) {
+class PlayHistory @Inject constructor(private val dao: PlayDao, private val sync: SyncStore) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -54,8 +55,14 @@ class PlayHistory @Inject constructor(private val dao: PlayDao) {
         plays.map { HistoryEntry(toTrack(it.trackId, it.title, it.artists, it.album, it.durationMs, it.artworkUrl), it.playedAt) }
     }
 
-    /** Forgets every listen. Home's personal rows start again from nothing (Wrapped has its own reset). */
-    suspend fun clear() = dao.clear()
+    /**
+     * Forgets every listen, on your other devices too when signed in. Home's personal rows
+     * start again from nothing (Wrapped has its own reset).
+     */
+    suspend fun clear() {
+        sync.historyCleared()
+        dao.clear()
+    }
 
     /** Songs by play count. */
     val mostPlayed: Flow<List<PlayCount>> = dao.mostPlayed(MOST_PLAYED_LIMIT).map { rows -> rows.map(::toCount) }

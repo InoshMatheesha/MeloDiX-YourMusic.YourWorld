@@ -15,6 +15,8 @@ import io.github.inoshmatheesha.melodix.core.player.PlayerConnection
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import io.github.inoshmatheesha.melodix.core.data.sync.CloudStatus
+import io.github.inoshmatheesha.melodix.core.data.sync.CloudSync
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -28,10 +30,14 @@ class SettingsViewModel @Inject constructor(
     private val repository: SettingsRepository,
     private val cache: CacheCleaner,
     updates: AppUpdates,
+    cloud: CloudSync,
     player: PlayerConnection,
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = repository.settings
+
+    /** The optional account, for its row at the top. */
+    val account: StateFlow<CloudStatus> = cloud.status
 
     /** Shown next to Updates when a new version was found. */
     val update: StateFlow<UpdateState> = updates.state

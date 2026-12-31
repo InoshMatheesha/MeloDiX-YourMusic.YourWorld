@@ -2,7 +2,7 @@
 use crate::audio::{Engine, Event};
 use crate::lyrics::{self, Lyrics};
 use crate::model::*;
-use crate::{cloud, discord, imports, net, store, stream, util};
+use crate::{cloud, discord, imports, net, store, stream, sync, util};
 use crossbeam_channel::{Receiver, Sender, unbounded};
 use rand::Rng;
 use rand::seq::SliceRandom;
@@ -85,6 +85,7 @@ pub enum Msg {
     Say(Tone, String),
     Fm(u64, crate::lastfm::News),
     Brought(u64, Goal, Result<Vec<imports::Found>, String>),
+    Cloud(u64, Box<sync::News>),
 }
 
 // Where imported songs go.
@@ -159,6 +160,7 @@ pub struct Core {
     discord_at: Instant,
     pub fm: crate::lastfm::Beat,
     pub bring: Bring,
+    pub cloud: sync::Cloud,
 }
 
 pub const SHELVES: [(&str, &str, &str); 7] = [
@@ -199,8 +201,10 @@ impl Core {
         let (tx, rx) = unbounded();
         lib.queue_pos = lib.queue_pos.min(lib.queue.len().saturating_sub(1));
         let now = Instant::now();
+        let cloud = sync::Cloud::load(&lib);
         let mut c = Core {
             lib,
+            cloud,
             eng,
             ctx: ctx.clone(),
             tx,
@@ -865,7 +869,7 @@ impl Core {
     pub fn new_playlist(&mut self, name: &str, first: Option<Track>) -> String {
         let id = format!("pl{}", store::now_ms() as u64);
         let name = if name.trim().is_empty() { format!("Playlist {}", self.lib.playlists.len() + 1) } else { name.trim().to_string() };
-        self.lib.playlists.push(Playlist { id: id.clone(), name, tracks: first.into_iter().collect() });
+        self.lib.playlists.push(Playlist { id: id.clone(), name, tracks: first.into_iter().collect(), ..Default::default() });
         self.touch();
         id
     }
@@ -953,7 +957,7 @@ impl Core {
             songs += list.len();
             let name = if into == Goal::New { format!("Playlist {}", self.lib.playlists.len() + 1) } else { name };
             let id = format!("pl{}-{i}", store::now_ms() as u64);
-            self.lib.playlists.push(Playlist { id, name, tracks: list });
+            self.lib.playlists.push(Playlist { id, name, tracks: list, ..Default::default() });
         }
         self.say(Tone::Good, if lists > 1 { format!("Imported {songs} songs in {lists} playlists") } else { format!("Imported {songs} songs") });
         self.touch();
@@ -1141,6 +1145,19 @@ impl Core {
                 None => vec![],
             }
         };
+        // Signed in: what the user's other devices played counts too.
+        if let Some(away) = self.cloud.away.rows.get(period).filter(|a| !a.is_empty()) {
+            let at: HashMap<String, usize> = v.iter().enumerate().map(|(i, r)| (r.0.clone(), i)).collect();
+            for (k, a) in away {
+                match at.get(k) {
+                    Some(&i) => {
+                        v[i].1 += a.0;
+                        v[i].2 += a.1;
+                    }
+                    None => v.push((k.clone(), a.0, a.1, a.2.clone(), a.3.clone(), a.4.clone())),
+                }
+            }
+        }
         v.sort_by(|a, b| b.1.cmp(&a.1).then(b.2.total_cmp(&a.2)).then_with(|| a.0.cmp(&b.0)));
         v
     }
@@ -1456,12 +1473,14 @@ impl Core {
         }
         self.run_sleep();
         self.tell_discord();
+        self.cloud_tick();
         if self.dirty && self.saved_at.elapsed() > Duration::from_secs(4) {
             self.dirty = false;
             self.saved_at = Instant::now();
-            let lib = self.lib.clone();
+            self.cloud_watch();
+            let (lib, order) = (self.lib.clone(), store::order());
             util::go(move || {
-                if let Err(e) = store::save(&lib) {
+                if let Err(e) = store::save(&lib, order) {
                     log::error!("saving: {e:#}");
                 }
             });
@@ -1472,7 +1491,7 @@ impl Core {
 
     pub fn save_now(&mut self) {
         self.flush_heard();
-        if let Err(e) = store::save(&self.lib) {
+        if let Err(e) = store::save(&self.lib, store::order()) {
             log::error!("saving: {e:#}");
         }
     }
@@ -1830,6 +1849,7 @@ impl Core {
             Msg::Sizes(a, b) => self.sizes = (a, b),
             Msg::Say(t, s) => self.say(t, s),
             Msg::Fm(n, m) => self.fm_news(n, m),
+            Msg::Cloud(n, m) => self.cloud_news(n, *m),
             Msg::Brought(n, into, r) if n == self.bring.n => {
                 self.bring.busy = false;
                 match r {
@@ -1871,7 +1891,7 @@ impl Core {
             let tracks: Vec<Track> = p["tracks"].as_array().map(|a| a.iter().filter_map(Track::from_value).collect()).unwrap_or_default();
             if !tracks.is_empty() {
                 let id = format!("pl{}-{n}", store::now_ms() as u64);
-                self.lib.playlists.push(Playlist { id, name: p["name"].as_str().or(p["title"].as_str()).unwrap_or("Imported").into(), tracks });
+                self.lib.playlists.push(Playlist { id, name: p["name"].as_str().or(p["title"].as_str()).unwrap_or("Imported").into(), tracks, ..Default::default() });
                 n += 1;
             }
         }

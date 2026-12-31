@@ -655,7 +655,7 @@ impl eframe::App for App {
             v.queue_popup(&ctx, c, l.w, l.h);
             v.audio_popup(&ctx, c, l.w, l.h);
             v.song_menu(&ctx, c, l.w, l.h);
-            v.dialogs(&ctx, l.w, l.h);
+            v.dialogs(&ctx, c, l.w, l.h);
             v.sheets(&ctx, c, l.w, l.h);
             v.drop_list(&ctx, l.h);
             v.island(&ctx, &c.lib.settings, l.side, l.w);

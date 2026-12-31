@@ -63,8 +63,9 @@ playback into one place. Search across YouTube Music, YouTube and SoundCloud,
 play what you find, build playlists, read synced lyrics, and keep a library of your
 own files - all in one Material Design 3 app.
 
-There is no account, no sign-up, and no telemetry. Your playlists, settings and
-downloads stay on your device.
+You need no account, and there is no telemetry. Your playlists, settings and downloads
+stay on your device. If you like, sign in with Google to keep your phone and PC the same;
+your music then also goes into a hidden folder in your own Google Drive.
 
 > **Note on streaming sources.** Melodix searches public catalogues and plays
 > publicly available audio streams. It is a player, not a subscription service, and
@@ -326,8 +327,10 @@ github/       README images
 <details>
 <summary><b>Do I need an account?</b></summary>
 
-No. There is no sign-up and no login. Spotify and Apple Music are used only to
-*import* playlists you already have.
+No. Everything works without one. Signing in with Google is optional: it keeps your liked
+songs, playlists, history and Wrapped the same on your phone and PC, through a hidden
+folder in your own Google Drive ([privacy](https://getmelodix.vercel.app/privacy)).
+Spotify and Apple Music are used only to *import* playlists you already have.
 </details>
 
 <details>
@@ -335,7 +338,8 @@ No. There is no sign-up and no login. Spotify and Apple Music are used only to
 
 No telemetry, no analytics, no ads. Playlists, settings and downloads are stored
 locally. The only network traffic is to the music sources, lyric providers, and the
-GitHub releases endpoint for updates - plus Discord and Last.fm if you turn those on.
+GitHub releases endpoint for updates - plus Discord and Last.fm if you turn those on, and
+Google Drive if you sign in.
 </details>
 
 <details>

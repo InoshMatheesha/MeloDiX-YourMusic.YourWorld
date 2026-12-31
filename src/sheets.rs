@@ -37,6 +37,8 @@ pub enum Sheet {
     Fm(FmForm),
     Import(ImportForm),
     Banner(Box<Track>),
+    // The optional account (account.rs).
+    Account(crate::account::Form),
 }
 
 impl Sheet {
@@ -75,14 +77,14 @@ const W: f32 = 440.0;
 const PAD: f32 = 24.0;
 
 // Walks down the card.
-struct Pen {
-    x: f32,
-    w: f32,
-    y: f32,
+pub struct Pen {
+    pub x: f32,
+    pub w: f32,
+    pub y: f32,
 }
 
 impl Pen {
-    fn take(&mut self, h: f32, gap: f32) -> Rect {
+    pub fn take(&mut self, h: f32, gap: f32) -> Rect {
         let r = rr(self.x, self.y, self.w, h);
         self.y += h + gap;
         r
@@ -117,6 +119,7 @@ impl View {
                 Sheet::Fm(f) => close |= self.fm_sheet(ui, core, &mut pen, f),
                 Sheet::Import(f) => close |= self.import_sheet(ui, core, &mut pen, f),
                 Sheet::Banner(t) => close |= self.banner_sheet(ui, core, &mut pen, t),
+                Sheet::Account(f) => close |= self.account_sheet(ui, core, &mut pen, f),
             }
             end = pen.y + PAD;
             if ui.input(|i| i.key_pressed(Key::Escape)) {
@@ -134,13 +137,14 @@ impl View {
             self.core(|c| {
                 c.drop_bring();
                 c.fm_stop();
+                c.cloud_stop();
             });
         } else {
             self.sheet = Some(s);
         }
     }
 
-    fn sheet_head(&self, ui: &Ui, pen: &mut Pen, ic: &str, color: Color32, title: &str) -> bool {
+    pub fn sheet_head(&self, ui: &Ui, pen: &mut Pen, ic: &str, color: Color32, title: &str) -> bool {
         let r = pen.take(32.0, 18.0);
         let mut x = r.left();
         if !ic.is_empty() {
@@ -164,14 +168,14 @@ impl View {
         x.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
     }
 
-    fn sheet_note(&self, ui: &Ui, pen: &mut Pen, s: &str, c: Color32) {
+    pub fn sheet_note(&self, ui: &Ui, pen: &mut Pen, s: &str, c: Color32) {
         let g = lay(ui.painter(), s, &st(14.25, 400, c), pen.w, 0, Some(20.0), Align::LEFT);
         let r = pen.take(g.size().y, 14.0);
         ui.painter().galley(r.min, g, c);
     }
 
     // Buttons at the bottom right; answers which one was pressed.
-    fn sheet_foot(&self, ui: &Ui, pen: &mut Pen, no: &str, yes: &str, busy: bool) -> Option<bool> {
+    pub fn sheet_foot(&self, ui: &Ui, pen: &mut Pen, no: &str, yes: &str, busy: bool) -> Option<bool> {
         pen.y += 8.0;
         let r = pen.take(42.0, 0.0);
         let mut out = None;

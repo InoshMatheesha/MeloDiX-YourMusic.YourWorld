@@ -117,7 +117,9 @@ pub enum Source {
 }
 
 pub fn source(t: &Track) -> Result<Source> {
-    let j = get(&format!("{API}/tracks/{}", t.id.trim_start_matches("sc-")))?;
+    let id = t.id.trim_start_matches("sc-");
+    // Songs that came from the phone are known by their link only.
+    let j = if id.bytes().all(|b| b.is_ascii_digit()) { get(&format!("{API}/tracks/{id}"))? } else { resolve(&t.url)? };
     let list: Vec<&Value> = j["media"]["transcodings"].as_array().into_iter().flatten().filter(|x| x["snipped"] != true && !x.to_string().contains("encrypted")).collect();
     let by = |p: &str| list.iter().find(|x| x["format"]["protocol"] == p && x["format"]["mime_type"].as_str().is_some_and(|m| m.contains("mpeg") || m.contains("mp4"))).copied();
     let pick = by("progressive").or_else(|| by("hls")).ok_or_else(|| anyhow!("This song cannot be streamed from SoundCloud"))?;

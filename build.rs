@@ -1,7 +1,7 @@
 // Puts the icon and version details into the exe and collects the words to translate.
 use std::collections::BTreeSet;
 
-const SCREENS: [&str; 11] = ["app", "kit", "pages", "packs", "player", "popups", "radio", "settings", "sheets", "shell", "updates"];
+const SCREENS: [&str; 12] = ["account", "app", "kit", "pages", "packs", "player", "popups", "radio", "settings", "sheets", "shell", "updates"];
 
 // Every plain string in a source file, up to its tests.
 fn strings(src: &str) -> Vec<String> {
@@ -63,6 +63,8 @@ fn shown(s: &str) -> bool {
 
 fn main() {
     println!("cargo:rerun-if-changed=assets/icon.ico");
+    println!("cargo:rerun-if-env-changed=MELODIX_GOOGLE_ID");
+    println!("cargo:rerun-if-env-changed=MELODIX_GOOGLE_SECRET");
     let mut all = BTreeSet::new();
     for f in SCREENS {
         println!("cargo:rerun-if-changed=src/{f}.rs");

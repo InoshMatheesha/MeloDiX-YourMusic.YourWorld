@@ -667,7 +667,7 @@ impl View {
 
     // ---------- dialogs ----------
 
-    pub fn dialogs(&mut self, ctx: &Context, w: f32, h: f32) {
+    pub fn dialogs(&mut self, ctx: &Context, core: &Core, w: f32, h: f32) {
         let Some(mut d) = self.dialog.take() else { return };
         let (title, sub, yes) = match &d {
             Dialog::NewPlaylist(..) => ("New playlist", "", "Create"),
@@ -676,6 +676,7 @@ impl View {
             Dialog::RenameTrack(..) => ("Rename track", "Changes how this song is shown in Melodix.", "Save"),
             Dialog::Lyrics(_) => ("Edit lyrics", "Lines may start with a time such as [00:12.50]. Leave empty to use the found lyrics again.", "Save"),
             Dialog::ClearCache => ("Clear cache?", "Streamed songs, covers and lyrics are loaded again when needed. Downloads are kept.", "Clear"),
+            Dialog::ResetStats if core.cloud.signed_in() => ("Reset stats?", "All play counts and listening time are removed, on your other devices too. This cannot be undone.", "Reset"),
             Dialog::ResetStats => ("Reset stats?", "All play counts and listening time are removed. This cannot be undone.", "Reset"),
             Dialog::DeleteFile(_) => ("Delete download?", "The file is removed from this computer.", "Delete"),
         };
@@ -787,9 +788,7 @@ impl View {
             Dialog::Lyrics(s) => self.core(move |c| c.save_lyrics(&s)),
             Dialog::ClearCache => self.core(|c| c.clear_cache()),
             Dialog::ResetStats => self.core(|c| {
-                c.lib.stats.clear();
-                c.lib.periods.clear();
-                c.touch();
+                c.reset_stats();
                 c.say(Tone::Good, "Stats reset");
             }),
             Dialog::DeleteFile(t) => self.core(move |c| c.drop_download(&t, true)),

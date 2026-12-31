@@ -7,6 +7,7 @@ import io.github.inoshmatheesha.melodix.core.data.db.LyricsEntity
 import io.github.inoshmatheesha.melodix.core.data.db.MelodixDatabase
 import io.github.inoshmatheesha.melodix.core.data.lyrics.LrcLib
 import io.github.inoshmatheesha.melodix.core.data.lyrics.LyricsRepository
+import io.github.inoshmatheesha.melodix.core.data.sync.SyncStore
 import io.github.inoshmatheesha.melodix.core.model.Lyrics
 import io.github.inoshmatheesha.melodix.core.model.Track
 import kotlinx.coroutines.CoroutineScope
@@ -22,7 +23,9 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import java.io.IOException
 import java.time.LocalDate
@@ -31,6 +34,9 @@ import java.time.ZoneOffset
 /** Wrapped's daily stats and the lyrics cache, on a real (in-memory) Room database. */
 @RunWith(AndroidJUnit4::class)
 class ListeningStatsTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private lateinit var db: MelodixDatabase
     private lateinit var scope: CoroutineScope
@@ -42,7 +48,7 @@ class ListeningStatsTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         db = Room.inMemoryDatabaseBuilder(context, MelodixDatabase::class.java).build()
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        stats = ListeningStats(db.dailyStats(), scope, { ZoneOffset.UTC }, { today })
+        stats = ListeningStats(db.dailyStats(), SyncStore(folder.newFolder()), scope, { ZoneOffset.UTC }, { today })
     }
 
     @After

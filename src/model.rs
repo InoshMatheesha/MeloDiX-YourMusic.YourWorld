@@ -177,6 +177,9 @@ impl Station {
 #[serde(default)]
 pub struct Playlist {
     pub id: String,
+    // The same playlist on the user's other devices (sync.rs).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub uid: String,
     pub name: String,
     pub tracks: Vec<Track>,
 }
@@ -192,6 +195,15 @@ pub struct PlayStat {
     pub seconds: f64,
     pub first_played: f64,
     pub last_played: f64,
+}
+
+// One listen, with its time.
+#[derive(Clone, Serialize, Deserialize, Default, Debug)]
+#[serde(default)]
+pub struct Heard {
+    pub track: Track,
+    pub at: i64,
+    pub secs: f64,
 }
 
 #[derive(Clone, Serialize, Deserialize, Default, Debug)]
@@ -505,6 +517,13 @@ pub struct Library {
     pub position: f64,
     pub stats: HashMap<String, PlayStat>,
     pub periods: BTreeMap<String, Period>,
+    // Day since 1970 -> song name -> its shared key, plays, seconds. Past months are one day.
+    pub days: BTreeMap<i32, BTreeMap<String, (String, u64, f64)>>,
+    pub days_made: bool,
+    // The latest listens, newest first.
+    pub heard: Vec<Heard>,
+    // When the other devices' library was last taken in; 0 when not signed in.
+    pub synced: i64,
     pub mixes_day: String,
     pub mixes: Vec<Mix>,
     pub wave: Shelf,

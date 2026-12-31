@@ -52,6 +52,8 @@ android {
         versionCode = providers.gradleProperty("melodix.versionCode").get().toInt()
         versionName = providers.gradleProperty("melodix.versionName").get()
         resValue("string", "app_name", "Melodix")
+        // "Continue with Google": on once Google knows this app (see README, "Signing in").
+        buildConfigField("boolean", "GOOGLE_SIGN_IN", providers.gradleProperty("melodix.googleSignIn").getOrElse("false"))
     }
 
     signingConfigs {

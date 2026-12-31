@@ -73,5 +73,19 @@ object Migrations {
         }
     }
 
-    val all = arrayOf(From1To2, From2To3)
+    /** 3 → 4 (3.5): what syncing between devices needs. Nothing stored changes. */
+    val From3To4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE `playlists` ADD COLUMN `uid` TEXT")
+            db.execSQL("ALTER TABLE `plays` ADD COLUMN `device` TEXT NOT NULL DEFAULT ''")
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS `other_stats` (`device` TEXT NOT NULL, `day` INTEGER NOT NULL, `plays` INTEGER NOT NULL, " +
+                    "`listenedMs` INTEGER NOT NULL, `trackId` TEXT NOT NULL, `title` TEXT NOT NULL, `artists` TEXT NOT NULL, " +
+                    "`album` TEXT, `durationMs` INTEGER NOT NULL, `artworkUrl` TEXT, PRIMARY KEY(`device`, `day`, `trackId`))",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_other_stats_day` ON `other_stats` (`day`)")
+        }
+    }
+
+    val all = arrayOf(From1To2, From2To3, From3To4)
 }

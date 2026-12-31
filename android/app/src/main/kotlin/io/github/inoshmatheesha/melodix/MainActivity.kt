@@ -14,6 +14,7 @@ import androidx.core.splashscreen.SplashScreenViewProvider
 import androidx.compose.foundation.layout.Box
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.inoshmatheesha.melodix.core.data.library.LikedSongs
+import io.github.inoshmatheesha.melodix.core.data.sync.CloudSync
 import io.github.inoshmatheesha.melodix.core.player.PlayerConnection
 import io.github.inoshmatheesha.melodix.core.ui.theme.MelodixTheme
 import io.github.inoshmatheesha.melodix.core.ui.theme.rememberSystemReduceMotion
@@ -51,6 +52,9 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var liked: LikedSongs
 
     @Inject lateinit var settings: SettingsRepository
+
+    /** The optional account; does nothing until someone signs in. */
+    @Inject lateinit var cloud: CloudSync
 
     // Lazy: it brings the HTTP client, and it is only needed 8 s after start-up.
     @Inject lateinit var updates: dagger.Lazy<AppUpdates>
@@ -94,6 +98,7 @@ class MainActivity : ComponentActivity() {
                         versionName = BuildConfig.VERSION_NAME,
                         player = player,
                         liked = liked,
+                        cloud = cloud,
                         updateToShow = updateToShow,
                         onUpdateShown = { updates.get().announced(it) },
                         openUpdates = openUpdates,
@@ -111,6 +116,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) window.decorView.postDelayed(::lookForUpdates, UPDATE_CHECK_DELAY_MS)
         if (savedInstanceState == null && intent?.action == UpdateNotifier.ACTION_OPEN_UPDATES) openUpdates++
         if (savedInstanceState == null) bringOverOldApp()
+        // Signed in: take in what the other devices did, once the app is up.
+        if (savedInstanceState == null) window.decorView.postDelayed(cloud::onOpen, SYNC_DELAY_MS)
     }
 
     /**
@@ -120,6 +127,13 @@ class MainActivity : ComponentActivity() {
     override fun onRestart() {
         super.onRestart()
         if (lookedForUpdates) updates.get().checkIfDue()
+        cloud.onOpen()
+    }
+
+    /** Signed in: hand over what was heard and changed. */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) cloud.onLeave()
     }
 
     /** The update notification was tapped while Melodix was already open. */
@@ -202,6 +216,7 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val CONNECT_DELAY_MS = 300L
         const val UPDATE_CHECK_DELAY_MS = 8_000L
+        const val SYNC_DELAY_MS = 3_000L
         const val SPLASH_HANDOVER_MS = 150L
         const val SPLASH_ICON_DP = 288f
     }

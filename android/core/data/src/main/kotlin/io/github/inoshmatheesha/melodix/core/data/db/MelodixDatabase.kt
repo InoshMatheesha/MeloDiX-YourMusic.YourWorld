@@ -1,5 +1,6 @@
 package io.github.inoshmatheesha.melodix.core.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Embedded
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.Flow
  * - Version 1: the play history and the Home cache.
  * - Version 2 (M5): the library: liked songs, playlists, downloads and saved albums.
  * - Version 3 (M6): saved lyrics, and the daily listening stats Wrapped is built from.
+ * - Version 4 (3.5): sync. Playlists have a shared id, listens know which device they come
+ *   from, and the listening of your other devices has its own table.
  */
 @Database(
     entities = [
@@ -32,8 +35,9 @@ import kotlinx.coroutines.flow.Flow
         AlbumEntity::class,
         LyricsEntity::class,
         DailyStatEntity::class,
+        OtherStatEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class MelodixDatabase : RoomDatabase() {
@@ -45,6 +49,7 @@ abstract class MelodixDatabase : RoomDatabase() {
     abstract fun albums(): AlbumDao
     abstract fun lyrics(): LyricsDao
     abstract fun dailyStats(): DailyStatsDao
+    abstract fun sync(): SyncDao
 }
 
 /** One listen. Artists are joined with [ARTIST_SEPARATOR]. */
@@ -61,6 +66,8 @@ data class PlayEntity(
     val playedAt: Long,
     /** How long was actually listened, ms. */
     val listenedMs: Long,
+    /** The other device it was heard on (synced from there); empty for this phone. */
+    @ColumnInfo(defaultValue = "") val device: String = "",
 )
 
 /** A song with how often and how lately it was played. */
@@ -130,6 +137,8 @@ data class PlaylistEntity(
     val name: String,
     val createdAt: Long,
     val updatedAt: Long,
+    /** Its id shared by all your devices, once synced. */
+    val uid: String? = null,
 )
 
 /** A song in a playlist. A song is in a playlist at most once; [position] orders them. */
@@ -454,12 +463,124 @@ interface DailyStatsDao {
     )
     fun totals(from: Int, to: Int): Flow<List<TrackTotal>>
 
+    /** The same for your other devices, added up. */
+    @Query(
+        """
+        SELECT trackId, title, artists, album, durationMs, artworkUrl,
+               SUM(plays) AS plays, SUM(listenedMs) AS listenedMs, MAX(day) AS lastDay
+        FROM other_stats WHERE day BETWEEN :from AND :to GROUP BY trackId
+        """,
+    )
+    fun otherTotals(from: Int, to: Int): Flow<List<TrackTotal>>
+
+    /** Time heard per device ("" is this phone). */
+    @Query(
+        """
+        SELECT '' AS device, COALESCE(SUM(listenedMs), 0) AS listenedMs FROM daily_stats WHERE day BETWEEN :from AND :to
+        UNION ALL
+        SELECT device, SUM(listenedMs) AS listenedMs FROM other_stats WHERE day BETWEEN :from AND :to GROUP BY device
+        """,
+    )
+    fun perDevice(from: Int, to: Int): Flow<List<DeviceTime>>
+
     /** The first day anything was heard, or null. */
-    @Query("SELECT MIN(day) FROM daily_stats")
+    @Query("SELECT MIN(day) FROM (SELECT day FROM daily_stats UNION ALL SELECT day FROM other_stats)")
     fun firstDay(): Flow<Int?>
 
     @Query("DELETE FROM daily_stats")
-    suspend fun clear()
+    suspend fun clearOwn()
+
+    @Query("DELETE FROM other_stats")
+    suspend fun clearOthers()
+
+    @Transaction
+    suspend fun clear() {
+        clearOwn()
+        clearOthers()
+    }
+}
+
+/** One song on one day on another of your devices (see [DailyStatEntity]). */
+@Entity(tableName = "other_stats", primaryKeys = ["device", "day", "trackId"], indices = [Index("day")])
+data class OtherStatEntity(
+    val device: String,
+    val day: Int,
+    @Embedded val song: SongColumns,
+    val plays: Int,
+    val listenedMs: Long,
+)
+
+/** Time heard on one device. */
+data class DeviceTime(val device: String, val listenedMs: Long)
+
+/** What syncing reads and changes, all in one transaction (see SyncEngine). */
+@Dao
+interface SyncDao {
+    @Query("SELECT * FROM liked ORDER BY likedAt DESC")
+    suspend fun liked(): List<LikedEntity>
+
+    @Upsert
+    suspend fun like(songs: List<LikedEntity>)
+
+    @Query("DELETE FROM liked WHERE trackId IN (:trackIds)")
+    suspend fun unlike(trackIds: List<String>)
+
+    @Query("SELECT * FROM playlists")
+    suspend fun playlists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlist_tracks ORDER BY playlistId, position")
+    suspend fun playlistTracks(): List<PlaylistTrackEntity>
+
+    @Insert
+    suspend fun create(playlist: PlaylistEntity): Long
+
+    @Query("UPDATE playlists SET uid = :uid WHERE id = :id")
+    suspend fun setUid(id: Long, uid: String)
+
+    @Query("UPDATE playlists SET name = :name, updatedAt = :at WHERE id = :id")
+    suspend fun update(id: Long, name: String, at: Long)
+
+    @Query("DELETE FROM playlist_tracks WHERE playlistId = :id")
+    suspend fun clearPlaylist(id: Long)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun fill(tracks: List<PlaylistTrackEntity>)
+
+    @Query("DELETE FROM playlists WHERE id = :id")
+    suspend fun deletePlaylist(id: Long)
+
+    @Query("SELECT * FROM plays WHERE device = '' ORDER BY playedAt DESC LIMIT :limit")
+    suspend fun ownPlays(limit: Int): List<PlayEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM plays WHERE trackId = :trackId AND playedAt = :playedAt)")
+    suspend fun hasPlay(trackId: String, playedAt: Long): Boolean
+
+    @Insert
+    suspend fun addPlays(plays: List<PlayEntity>)
+
+    @Query("DELETE FROM plays WHERE playedAt <= :until")
+    suspend fun clearPlays(until: Long)
+
+    @Query("SELECT * FROM daily_stats")
+    suspend fun ownStats(): List<DailyStatEntity>
+
+    @Query("DELETE FROM daily_stats WHERE day <= :until")
+    suspend fun clearOwnStats(until: Int)
+
+    @Query("DELETE FROM daily_stats WHERE trackId = :trackId AND day BETWEEN :from AND :to")
+    suspend fun dropOwnStat(trackId: String, from: Int, to: Int)
+
+    @Query("DELETE FROM other_stats WHERE day <= :until")
+    suspend fun clearOtherStats(until: Int)
+
+    @Query("DELETE FROM other_stats WHERE device = :device")
+    suspend fun clearOther(device: String)
+
+    @Query("DELETE FROM other_stats WHERE device NOT IN (:devices)")
+    suspend fun keepOthers(devices: List<String>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addOther(stats: List<OtherStatEntity>)
 }
 
 const val ARTIST_SEPARATOR = "\u001F"

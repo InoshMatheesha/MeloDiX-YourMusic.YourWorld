@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 #![allow(clippy::too_many_arguments, clippy::wrong_self_convention)]
 
+mod account;
 mod app;
 #[cfg(feature = "tour")]
 mod audit;
@@ -31,6 +32,7 @@ mod sheets;
 mod shell;
 mod store;
 mod stream;
+mod sync;
 mod theme;
 mod tongue;
 #[cfg(feature = "tour")]

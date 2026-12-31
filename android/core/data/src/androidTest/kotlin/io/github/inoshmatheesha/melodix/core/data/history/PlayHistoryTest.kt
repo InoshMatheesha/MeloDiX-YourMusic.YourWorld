@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.inoshmatheesha.melodix.core.data.db.MelodixDatabase
 import io.github.inoshmatheesha.melodix.core.data.db.ShelfEntity
+import io.github.inoshmatheesha.melodix.core.data.sync.SyncStore
 import io.github.inoshmatheesha.melodix.core.model.Track
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -13,12 +14,17 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 
 /** The play history and the Home cache, on a real (in-memory) Room database. */
 @RunWith(AndroidJUnit4::class)
 class PlayHistoryTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private lateinit var db: MelodixDatabase
     private lateinit var history: PlayHistory
@@ -27,7 +33,7 @@ class PlayHistoryTest {
     fun open() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         db = Room.inMemoryDatabaseBuilder(context, MelodixDatabase::class.java).build()
-        history = PlayHistory(db.plays())
+        history = PlayHistory(db.plays(), SyncStore(folder.newFolder()))
     }
 
     @After

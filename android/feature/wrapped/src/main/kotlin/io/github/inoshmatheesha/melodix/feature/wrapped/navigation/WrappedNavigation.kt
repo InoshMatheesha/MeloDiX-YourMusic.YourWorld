@@ -9,6 +9,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data object WrappedRoute
 
-fun NavGraphBuilder.wrappedScreen() {
-    page<WrappedRoute> { WrappedPage() }
+/** @param onSignIn "Join them" on the invite: offers signing in. */
+fun NavGraphBuilder.wrappedScreen(onSignIn: () -> Unit) {
+    page<WrappedRoute> { WrappedPage(onSignIn = onSignIn) }
 }

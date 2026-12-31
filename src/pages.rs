@@ -905,6 +905,7 @@ impl View {
             text(&p, pos2(b.left() + 21.0, b.top() + 65.5), Align2::LEFT_CENTER, s, st(13.66, 500, self.t.outline).gap(0.3));
         }
         let y = y + 117.0;
+        let y = y + self.account_invite(ui, core, a, y);
         let pw = (a.width() - 16.0) / 2.0;
         let n = 10;
         let h = 56.0 + n as f32 * 62.0 + 20.0;

@@ -57,6 +57,30 @@ object WrappedStats {
     }
 
     /**
+     * This phone's songs and your other devices' as one list. The same song is one row, also
+     * when the devices play it from different links (then its title and artist say so).
+     */
+    fun together(own: List<TrackStat>, others: List<TrackStat>): List<TrackStat> {
+        if (others.isEmpty()) return own
+        fun name(track: Track) = track.title.trim().lowercase() + "|" + track.artistLine.trim().lowercase()
+        val rows = own.toMutableList()
+        val byId = HashMap<String, Int>()
+        val byName = HashMap<String, Int>()
+        rows.forEachIndexed { i, row -> byId[row.track.id] = i; byName.putIfAbsent(name(row.track), i) }
+        for (other in others) {
+            val at = byId[other.track.id] ?: byName[name(other.track)]
+            if (at == null) {
+                byId[other.track.id] = rows.size
+                byName[name(other.track)] = rows.size
+                rows += other
+            } else {
+                rows[at] = rows[at].let { it.copy(plays = it.plays + other.plays, listenedMs = it.listenedMs + other.listenedMs) }
+            }
+        }
+        return rows
+    }
+
+    /**
      * The totals, top songs and top artists of [songs]. A song only heard for a moment
      * (never long enough to count as a play) adds to the time, but not to the lists.
      * Every artist of a song with several artists gets its plays and time.

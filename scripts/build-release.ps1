@@ -21,6 +21,7 @@ $nsis = @(
 ) | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $nsis) { throw 'makensis.exe not found. Install NSIS 3 or set MELODIX_MAKENSIS.' }
 
+Write-Host "Google sign-in: $(if ($env:MELODIX_GOOGLE_ID) { 'on' } else { 'off' })"
 cargo.exe build --release --locked
 if ($LASTEXITCODE -ne 0) { throw 'cargo build failed' }
 

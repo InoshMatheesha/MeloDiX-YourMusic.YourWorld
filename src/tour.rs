@@ -42,6 +42,38 @@ type Step = (&'static str, f64, fn(&mut Core, &mut View));
 const NOTES: &str = include_str!("tour_notes.md");
 
 const STEPS: &[Step] = &[
+    // The account; needs MELODIX_PRETEND_DRIVE. "acc_" steps in this order sign in for real there.
+    ("acc_circle", 3.0, |_, v| {
+        v.page = Page::Home;
+        scroll(v, "home", 0.0);
+    }),
+    ("acc_invite", 2.0, |_, v| {
+        v.page = Page::Wrapped;
+        v.wrapped_tab = 2;
+    }),
+    ("acc_sheet", 1.5, |_, v| v.sheet = Some(Sheet::Account(Default::default()))),
+    ("acc_join", 5.0, |c, _| c.cloud_sign_in()),
+    ("acc_page", 3.0, |c, _| c.cloud.seen()),
+    ("acc_wrapped", 1.5, |_, v| v.sheet = None),
+    ("acc_home", 2.0, |_, v| v.page = Page::Home),
+    ("acc_liked", 2.0, |_, v| v.page = Page::Liked),
+    // Changes some music and gives it time to reach the others by itself.
+    ("acc_edit", 30.0, |c, v| {
+        v.sheet = None;
+        v.page = Page::Liked;
+        let (gone, new) = (c.lib.liked.iter().find(|t| t.title == "Hello").cloned(), c.lib.playlists.iter().find_map(|p| p.tracks.iter().find(|t| t.title == "Blinding Lights")).cloned());
+        for t in gone.iter().chain(&new) {
+            c.like(t);
+        }
+        if let Some(p) = c.lib.playlists.first_mut() {
+            p.tracks.reverse();
+        }
+        c.touch();
+    }),
+    ("acc_set", 2.0, |_, v| {
+        v.page = Page::Settings;
+        v.set_tab = 4;
+    }),
     ("radio", 4.0, |_, v| v.page = Page::Radio),
     ("radio_on", 14.0, |c, v| {
         scroll(v, "radio", 0.0);

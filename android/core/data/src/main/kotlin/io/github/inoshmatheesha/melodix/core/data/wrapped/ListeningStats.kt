@@ -2,11 +2,14 @@ package io.github.inoshmatheesha.melodix.core.data.wrapped
 
 import io.github.inoshmatheesha.melodix.core.data.db.DailyStatsDao
 import io.github.inoshmatheesha.melodix.core.data.db.SongColumns
+import io.github.inoshmatheesha.melodix.core.data.db.TrackTotal
+import io.github.inoshmatheesha.melodix.core.data.sync.SyncStore
 import io.github.inoshmatheesha.melodix.core.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.map
@@ -23,13 +26,15 @@ import javax.inject.Singleton
 @Singleton
 class ListeningStats internal constructor(
     private val dao: DailyStatsDao,
+    private val sync: SyncStore,
     private val scope: CoroutineScope,
     private val zone: () -> ZoneId,
     private val today: () -> LocalDate,
 ) {
     @Inject
-    constructor(dao: DailyStatsDao) : this(
+    constructor(dao: DailyStatsDao, sync: SyncStore) : this(
         dao,
+        sync,
         CoroutineScope(SupervisorJob() + Dispatchers.IO),
         ZoneId::systemDefault,
         { LocalDate.now() },
@@ -50,15 +55,26 @@ class ListeningStats internal constructor(
     fun summary(period: WrappedPeriod): Flow<WrappedSummary> = flow {
         val days = WrappedStats.days(period, today())
         emitAll(
-            dao.totals(days.first, days.last).map { rows ->
-                WrappedStats.summarize(rows.map { TrackStat(it.song.toTrack(), it.plays, it.listenedMs) })
+            combine(dao.totals(days.first, days.last), dao.otherTotals(days.first, days.last)) { own, others ->
+                WrappedStats.summarize(WrappedStats.together(own.map(::stat), others.map(::stat)))
             },
         )
+    }
+
+    private fun stat(row: TrackTotal) = TrackStat(row.song.toTrack(), row.plays, row.listenedMs)
+
+    /** Time heard this year on each device, by device id ("" is this phone). */
+    fun yearByDevice(): Flow<Map<String, Long>> = flow {
+        val days = WrappedStats.days(WrappedPeriod.Year, today())
+        emitAll(dao.perDevice(days.first, days.last).map { rows -> rows.associate { it.device to it.listenedMs } })
     }
 
     /** The first day anything was heard (for "Since March 2026"). */
     val firstDay: Flow<LocalDate?> = dao.firstDay().map { day -> day?.let { LocalDate.ofEpochDay(it.toLong()) } }
 
-    /** Wrapped's "Reset stats": every play and minute counted so far is forgotten. */
-    suspend fun reset() = dao.clear()
+    /** Wrapped's "Reset stats": every play and minute counted so far is forgotten, on your other devices too when signed in. */
+    suspend fun reset() {
+        sync.statsReset()
+        dao.clear()
+    }
 }

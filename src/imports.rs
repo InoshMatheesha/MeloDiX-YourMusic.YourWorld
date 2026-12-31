@@ -275,7 +275,6 @@ pub fn log_in(client: &str) -> Result<()> {
         bail!("The Client ID has 32 letters and digits");
     }
     let port = std::net::TcpListener::bind(("127.0.0.1", PORT)).context("The login port is in use. Close other Melodix windows and try again.")?;
-    port.set_nonblocking(true)?;
     let verifier = util::b64url(&rand::random::<[u8; 32]>());
     let state = util::b64url(&rand::random::<[u8; 16]>());
     let back = redirect();
@@ -284,8 +283,17 @@ pub fn log_in(client: &str) -> Result<()> {
         &[("response_type", "code"), ("client_id", client), ("scope", SCOPES), ("redirect_uri", &back), ("state", &state), ("code_challenge_method", "S256"), ("code_challenge", &util::b64url(&util::sha256(verifier.as_bytes())))],
     )?;
     open::that(u.as_str())?;
+    let code = wait_for_code(port, "/api/spotify-callback", &state, "Melodix is connected to Spotify. You can close this tab.", "The Spotify login was cancelled. You can close this tab.", || false)?;
+    let code = code.ok_or_else(|| anyhow!("The Spotify login was cancelled"))?;
+    let j = ask_token(&[("grant_type", "authorization_code"), ("code", &code), ("redirect_uri", &back), ("client_id", client), ("code_verifier", &verifier)])?;
+    save_auth(client, j["refresh_token"].as_str().ok_or_else(|| anyhow!("Spotify sent no login"))?)
+}
+
+// Waits for the browser to bring a login's answer back to this computer. None: the user said no.
+pub fn wait_for_code(port: std::net::TcpListener, page: &str, state: &str, good: &str, bad: &str, stop: impl Fn() -> bool) -> Result<Option<String>> {
+    port.set_nonblocking(true)?;
     let end = Instant::now() + Duration::from_secs(180);
-    while Instant::now() < end {
+    while Instant::now() < end && !stop() {
         let Ok((mut c, _)) = port.accept() else {
             std::thread::sleep(Duration::from_millis(150));
             continue;
@@ -298,20 +306,23 @@ pub fn log_in(client: &str) -> Result<()> {
         let path = head.split_whitespace().nth(1).unwrap_or("");
         let Ok(q) = url::Url::parse(&format!("http://127.0.0.1{path}")) else { continue };
         let get = |k: &str| q.query_pairs().find(|x| x.0 == k).map(|x| x.1.into_owned());
-        let mine = q.path() == "/api/spotify-callback" && get("state").as_deref() == Some(&state);
-        let (code, text) = match (mine, get("code")) {
-            (true, Some(k)) => (Some(Ok(k)), "Melodix is connected to Spotify. You can close this tab."),
-            (true, None) => (Some(Err(anyhow!("The Spotify login was cancelled"))), "The Spotify login was cancelled. You can close this tab."),
-            _ => (None, "Nothing to see here."),
+        let mine = q.path() == page && get("state").as_deref() == Some(state);
+        let code = mine.then(|| get("code"));
+        let text = match &code {
+            Some(Some(_)) => good,
+            Some(None) => bad,
+            None => "Nothing to see here.",
         };
         let page = format!("<!DOCTYPE html><html><body style=\"font-family:sans-serif;background:#0f1014;color:#eee;display:grid;place-items:center;height:100vh\"><p>{text}</p></body></html>");
         let _ = write!(c, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
         if let Some(code) = code {
-            let j = ask_token(&[("grant_type", "authorization_code"), ("code", &code?), ("redirect_uri", &back), ("client_id", client), ("code_verifier", &verifier)])?;
-            return save_auth(client, j["refresh_token"].as_str().ok_or_else(|| anyhow!("Spotify sent no login"))?);
+            return Ok(code);
         }
     }
-    bail!("Spotify did not answer. Try again.")
+    if stop() {
+        return Ok(None);
+    }
+    bail!("The browser did not answer. Try again.")
 }
 
 fn api(token: &str, u: &str) -> Result<Value> {

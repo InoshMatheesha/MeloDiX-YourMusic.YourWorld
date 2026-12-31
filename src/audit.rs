@@ -332,7 +332,7 @@ impl Audit {
                     for n in 0..3 {
                         let id = if n == 0 { "audit".to_string() } else { format!("audit{n}") };
                         core.lib.playlists.retain(|p| p.id != id);
-                        core.lib.playlists.push(Playlist { id, name: format!("List {n}"), tracks: core.lib.history.iter().take(20).cloned().collect() });
+                        core.lib.playlists.push(Playlist { id, name: format!("List {n}"), tracks: core.lib.history.iter().take(20).cloned().collect(), ..Default::default() });
                     }
                     v.page = id;
                     self.phase = 0;

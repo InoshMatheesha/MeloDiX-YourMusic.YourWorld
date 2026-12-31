@@ -26,7 +26,11 @@
 
     <string name="wrapped_reset">Reset stats</string>
     <string name="wrapped_reset_title">Reset your stats?</string>
-    <string name="wrapped_reset_body">Every play and minute counted for Wrapped is cleared. Your history and library stay. This cannot be undone.</string>
+    <string name="wrapped_reset_body">Every play and minute counted for Wrapped is cleared. Your history and library stay. If you are signed in, your other devices are reset too. This cannot be undone.</string>
     <string name="wrapped_reset_confirm">Reset</string>
     <string name="wrapped_cancel">Cancel</string>
+    <string name="wrapped_invite_title">Do you listen on your PC too?</string>
+    <string name="wrapped_invite_text">Sign in and both count in one Wrapped.</string>
+    <string name="wrapped_invite_yes">Join them</string>
+    <string name="wrapped_invite_no">Not now</string>
 </resources>
