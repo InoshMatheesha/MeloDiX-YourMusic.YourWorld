@@ -52,6 +52,9 @@ pub struct Blob {
 pub struct Drop {
     pub r: Rect,
     pub show: f32,
+    // The colour of what it covers, and how much bigger that is drawn.
+    pub ink: Color32,
+    pub grow: f32,
 }
 
 impl Drop {
@@ -115,7 +118,7 @@ impl Blob {
         } else {
             busy = true;
         }
-        let Some((_, rest)) = self.goal else { return (Drop { r: Rect::NOTHING, show: 0.0 }, busy) };
+        let Some((_, rest)) = self.goal else { return (Drop { r: Rect::NOTHING, show: 0.0, ink: Color32::WHITE, grow: 0.0 }, busy) };
         let [l, r, t, b] = self.e.map(|e| e.at);
         // The edges may cross while it wobbles; it is still one drop.
         let mut q = Rect::from_min_max(pos2(l.min(r), t.min(b)), pos2(l.max(r), t.max(b)));
@@ -128,7 +131,7 @@ impl Blob {
         q = Rect::from_center_size(q.center(), vec2((q.width() * kx).max(rest.width() * 0.7), (q.height() * ky).max(rest.height() * 0.7)));
         let lane = lane.union(rest);
         q = Rect::from_min_max(q.min.max(lane.min), q.max.min(lane.max));
-        (Drop { r: q, show: self.show }, busy)
+        (Drop { r: q, show: self.show, ink: Color32::WHITE, grow: 0.0 }, busy)
     }
 }
 
@@ -186,7 +189,8 @@ impl View {
         let (d, busy, moved) = {
             let mut all = self.blobs.borrow_mut();
             let b = all.entry(key.to_string()).or_default();
-            let (d, busy) = b.flow(goal, lane, self.time, self.dt, self.calm);
+            let (mut d, busy) = b.flow(goal, lane, self.time, self.dt, self.calm);
+            d.ink = self.t.primary;
             (d, busy, b.moved)
         };
         if busy {
@@ -265,6 +269,13 @@ impl View {
             }
         }
         // Fast moves pull the drop long and thin.
+        if self.glassy() {
+            self.glass_knob(ui, x.id, pos2(kx, y), s.v, held, vec2(12.0, 8.5), 1.0);
+            if d > 0.02 && !o.show.is_empty() {
+                self.bubble(ui, pos2(kx, y - 11.0 - 8.0 * d), o.show, d);
+            }
+            return out;
+        }
         let pull = if self.calm { 0.0 } else { (s.v.abs() / 90.0).min(12.0) };
         let size = KNOB * 2.0 + 2.0 * h;
         let k = Rect::from_center_size(pos2(kx, y), vec2(size + pull, size - pull * 0.35));
@@ -324,6 +335,10 @@ impl View {
         let bar = |a: f32, b: f32| Rect::from_min_max(pos2(a, y - tall / 2.0), pos2(b, y + tall / 2.0));
         fill(p, bar(r.left(), r.right()), tall / 2.0, self.t.track());
         fill(p, bar(r.left(), kx), tall / 2.0, active);
+        if self.glassy() {
+            self.glass_knob(ui, x.id, pos2(kx, y), s.v, held, vec2(10.0, 7.0), 1.0);
+            return out;
+        }
         let pull = if self.calm { 0.0 } else { (s.v.abs() / 90.0).min(6.0) };
         let size = 10.0 + 4.0 * h;
         let k = Rect::from_center_size(pos2(kx, y), vec2(size + pull, size - pull * 0.35));

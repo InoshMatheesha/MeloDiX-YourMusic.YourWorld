@@ -14,6 +14,7 @@ pub struct Tour {
     asked: bool,
     started: bool,
     got: Arc<Mutex<Option<Arc<ColorImage>>>>,
+    took: Vec<f32>,
 }
 
 // Clicks waiting to be fed to the app as if a mouse made them.
@@ -34,6 +35,17 @@ fn hold(x: f32, y: f32) {
     let mut l = CLICKS.lock().unwrap();
     l.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
     l.extend((0..70).map(|i| Event::PointerMoved(pos + vec2((i % 2) as f32, 0.0))));
+}
+
+// Presses, moves there and lets go.
+fn drag(x: f32, y: f32, to_x: f32, to_y: f32) {
+    let (a, b) = (pos2(x, y), pos2(to_x, to_y));
+    let mut l = CLICKS.lock().unwrap();
+    l.push(Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    l.extend((0..60).map(|i| Event::PointerMoved(b + vec2((i % 2) as f32, 0.0))));
+    l.extend((0..=20).rev().map(|i| Event::PointerMoved(a + (b - a) * (i as f32 / 20.0))));
+    l.push(Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    l.extend((0..4).map(|i| Event::PointerMoved(a + vec2((i % 2) as f32, 0.0))));
 }
 
 type Step = (&'static str, f64, fn(&mut Core, &mut View));
@@ -182,6 +194,82 @@ const STEPS: &[Step] = &[
         v.page = Page::Wrapped;
         v.wrapped_tab = 3;
     }),
+    // Liquid glass: the lens on its way and at rest, knobs in the hand, a menu opening and closing.
+    ("gl_rest", 2.5, |_, v| v.page = Page::Liked),
+    ("gl_go", 0.05, |_, v| v.page = Page::Wrapped),
+    ("gl_go2", 0.03, |_, _| {}),
+    ("gl_go3", 0.03, |_, _| {}),
+    ("gl_go4", 0.1, |_, _| {}),
+    ("gl_land", 0.1, |_, _| {}),
+    ("gl_land2", 0.1, |_, _| {}),
+    ("gl_press", 0.5, |_, _| hold(52.0, 420.0)),
+    ("gl_carry", 0.6, |_, _| drag(52.0, 420.0, 52.0, 300.0)),
+    ("gl_carried", 1.5, |_, _| {}),
+    ("gl_num", 2.0, |_, v| v.page = Page::Queue),
+    ("gl_num2", 0.5, |_, _| hold(52.0, 326.0)),
+    ("gl_num3", 0.6, |_, _| drag(52.0, 326.0, 52.0, 300.0)),
+    ("gl_wide", 2.0, |c, _| c.lib.settings.sidebar_collapsed = false),
+    ("gl_wide2", 0.5, |_, _| hold(52.0, 326.0)),
+    ("gl_narrow", 1.0, |c, _| c.lib.settings.sidebar_collapsed = true),
+    ("gl_seek", 0.45, |_, _| drag(780.0, 1038.5, 900.0, 1038.5)),
+    ("gl_vol", 0.45, |_, _| drag(1520.0, 1002.0, 1565.0, 1002.0)),
+    ("gl_menu", 0.03, |c, v| {
+        v.page = Page::Home;
+        if let Some(t) = c.current().cloned() {
+            v.open_track_menu(pos2(440.0, 217.0), &t, From::Other);
+        }
+    }),
+    ("gl_menu2", 0.05, |_, _| {}),
+    ("gl_menu3", 1.0, |_, _| {}),
+    ("gl_menu4", 0.03, |_, v| v.track_menu = None),
+    ("gl_done", 1.0, |_, _| {}),
+    ("gl_light", 2.5, |c, v| {
+        c.lib.settings.preset = "light".into();
+        v.page = Page::Queue;
+    }),
+    ("gl_light2", 0.45, |_, _| drag(52.0, 326.0, 52.0, 345.0)),
+    ("gl_light3", 0.45, |_, _| drag(1520.0, 1002.0, 1565.0, 1002.0)),
+    ("gl_light4", 1.0, |c, v| {
+        v.page = Page::Home;
+        if let Some(t) = c.current().cloned() {
+            v.open_track_menu(pos2(440.0, 217.0), &t, From::Other);
+        }
+    }),
+    ("gl_perf", 2.0, |c, v| {
+        v.track_menu = None;
+        c.lib.settings.preset = "dark".into();
+        c.lib.settings.perf = true;
+        v.page = Page::Queue;
+    }),
+    ("gl_perf2", 1.0, |c, v| {
+        v.page = Page::Downloads;
+        if let Some(t) = c.current().cloned() {
+            v.open_track_menu(pos2(440.0, 217.0), &t, From::Other);
+        }
+    }),
+    ("gl_calm", 0.1, |c, v| {
+        v.track_menu = None;
+        c.lib.settings.perf = false;
+        c.lib.settings.reduce_motion = true;
+        v.page = Page::Queue;
+    }),
+    ("gl_pick", 1.0, |c, v| {
+        c.lib.settings.reduce_motion = false;
+        v.page = Page::Home;
+        if let Some(t) = c.current().cloned() {
+            v.open_track_menu(pos2(440.0, 217.0), &t, From::Other);
+        }
+    }),
+    ("gl_pick2", 1.2, |_, _| click(593.0, 288.0)),
+    ("gl_pick3", 1.0, |c, v| {
+        v.track_menu = None;
+        if let Some(t) = c.current().cloned() {
+            v.open_track_menu(pos2(440.0, 217.0), &t, From::Other);
+        }
+    }),
+    // The first entry turns the heart on, and the menu closes.
+    ("gl_pick4", 1.2, |_, _| click(593.0, 245.0)),
+    ("gl_end", 1.0, |c, _| c.lib.settings.reduce_motion = false),
     ("drawer", 0.8, |_, v| v.drawer = true),
     ("menu", 0.8, |c, v| {
         v.drawer = false;
@@ -427,6 +515,31 @@ impl Tour {
                 if !core.playing {
                     core.toggle();
                 }
+                self.at = view.time + 4.0;
+            }
+            // "rail" keeps switching pages, "menu" keeps opening the menu, and both tell how long the frames took.
+            let what = std::env::var("MELODIX_BENCH").unwrap_or_default();
+            let after = view.time - self.at;
+            if !matches!(what.as_str(), "rail" | "menu") || after < 0.0 {
+                return;
+            }
+            self.took.push(ctx.input(|i| i.unstable_dt) * 1000.0);
+            let turn = (after / 0.6) as usize;
+            if turn >= 20 {
+                self.took.sort_by(f32::total_cmp);
+                let n = self.took.len();
+                log::info!("tour: bench {what}: {n} frames, middle {:.1} ms, slow {:.1} ms, worst {:.1} ms", self.took[n / 2], self.took[n * 99 / 100], self.took[n - 1]);
+                return ctx.send_viewport_cmd(ViewportCommand::Close);
+            }
+            if turn != self.i {
+                self.i = turn;
+                if what == "rail" {
+                    view.page = if turn % 2 == 0 { Page::Queue } else { Page::Liked };
+                } else if turn % 2 == 0 {
+                    view.track_menu = None;
+                } else if let Some(t) = core.current().cloned() {
+                    view.open_track_menu(pos2(440.0, 217.0), &t, From::Other);
+                }
             }
             return;
         }
@@ -440,9 +553,18 @@ impl Tour {
             crate::discord::set_enabled(false);
             ctx.send_viewport_cmd(ViewportCommand::InnerSize(vec2(1483.0, 954.0)));
             ctx.send_viewport_cmd(ViewportCommand::OuterPosition(pos2(10.0, 10.0)));
+            // MELODIX_FROM starts the walk at that step.
+            if let Ok(from) = std::env::var("MELODIX_FROM") {
+                self.i = STEPS.iter().position(|s| s.0 == from).unwrap_or(0);
+                self.at += 3.0;
+            }
             if let Some(s) = STEPS.get(self.i) {
                 (s.2)(core, view);
             }
+        }
+        // The last picture that was asked for ends the walk early.
+        if !only.is_empty() && std::env::var_os("MELODIX_FROM").is_some() && !STEPS[self.i.min(STEPS.len())..].iter().any(|s| only.split(',').any(|o| o == s.0)) {
+            return ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         let shot = self.got.lock().unwrap().take();
         if let Some(img) = shot {

@@ -17,6 +17,7 @@ mod icons;
 mod imports;
 mod kit;
 mod lastfm;
+mod lens;
 mod liquid;
 mod lyrics;
 mod media;

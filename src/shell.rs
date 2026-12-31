@@ -382,14 +382,26 @@ impl View {
         let b = if open { rr(left + 12.0, y + 5.0, r.width() - 24.0, 46.0) } else { rr(left + 14.0, y + 3.0, 52.0, 52.0) };
         // One drop of water runs along the whole rail.
         let wide = k > 0.5;
-        let spot = |y: f32| if wide { rr(left + 12.0, y, r.width() - 24.0, 46.0) } else { rr(left + 16.0, y, 48.0, 48.0) };
+        let glassy = self.glassy();
+        // At rest the glass is 4 bigger than its spot.
+        let round = if glassy { 51.0 } else { 48.0 };
+        let spot = |y: f32| if wide { rr(left + 12.0, y, r.width() - 24.0, 46.0) } else { Rect::from_center_size(pos2(left + 40.0, y + 24.0), Vec2::splat(round)) };
         let last = r.bottom() - 74.0;
         let at = match &self.page {
             Page::Settings => Some((90, spot(last))),
-            Page::Playlist(_) => Some((91, b)),
+            Page::Playlist(_) => Some((91, if glassy && !open { Rect::from_center_size(b.center(), Vec2::splat(round)) } else { b })),
             p => items.iter().position(|i| i.0 == *p).map(|i| (i, spot(first + i as f32 * step))),
         };
-        let drop = self.water(ui, "rail", at, spot(first).union(spot(last)), Water::Tint);
+        // Lifted, the lens is a circle, or a slightly bigger pill in the wide sidebar.
+        let big = if wide { vec2(r.width() - 12.0, 56.0) } else { Vec2::splat(63.0) };
+        let drop = if glassy {
+            let mut spots: Vec<(usize, Page, Rect)> = items.iter().enumerate().map(|(i, (g, ..))| (i, g.clone(), spot(first + i as f32 * step))).collect();
+            spots.push((90, Page::Settings, spot(last)));
+            let (at, hand) = self.rail_hand(ui, &spots, at);
+            self.lens_under(ui, at, hand, big)
+        } else {
+            self.water(ui, "rail", at, spot(first).union(spot(last)), Water::Tint)
+        };
         for (i, (page, ic, name)) in items.iter().enumerate() {
             self.nav(ui, core, page.clone(), ic, name, pos2(left, first + i as f32 * step), r.width(), k, drop);
         }
@@ -399,7 +411,7 @@ impl View {
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered() || self.drawer, 0.15);
         fill(&p, b, b.height() / 2.0, if open { Color32::TRANSPARENT } else { fade(self.t.raised(), 1.0 - wet) });
         fill(&p, b, b.height() / 2.0, self.t.veil(0.08 * h * (1.0 - wet)));
-        icon(&p, "playlists", pos2(left + 40.0, b.center().y), 24.0, mix(mix(self.t.on_var, self.t.on, h), self.t.primary, wet));
+        icon(&p, "playlists", pos2(left + 40.0, b.center().y), 24.0 * (1.0 + drop.grow * wet), mix(mix(self.t.on_var, self.t.on, h), drop.ink, wet));
         if k > 0.3 {
             text(&p, pos2(left + 66.0, b.center().y), Align2::LEFT_CENTER, "Playlists", st(15.4, 500, fade(self.t.on_var, k)));
         }
@@ -407,6 +419,52 @@ impl View {
             self.drawer ^= true;
         }
         self.nav(ui, core, Page::Settings, "gear", "Settings", pos2(left, last), r.width(), k, drop);
+        if glassy {
+            self.lens_over(&p, big);
+            // On top of the glass, which would bend the number.
+            let n = core.lib.queue.len();
+            if n > 0 && let Some(i) = items.iter().position(|i| i.0 == Page::Queue) {
+                let y = first + i as f32 * step;
+                let c = if wide { pos2(r.right() - 36.0, y + 23.0) } else { self.lens_shoulder(pos2(left + 40.0, y + 24.0), vec2(11.0, -14.5), big) };
+                self.badge(&p, c, n, 10.6875);
+            }
+        }
+    }
+
+    // Pressing an item lifts the lens, and it can be carried along the sidebar to another page.
+    fn rail_hand(&mut self, ui: &Ui, spots: &[(usize, Page, Rect)], at: Option<(usize, Rect)>) -> (Option<(usize, Rect)>, Option<Pos2>) {
+        let Some(lane) = spots.iter().map(|s| s.2).reduce(|a, b| a.union(b)) else { return (at, None) };
+        let x = ui.interact(lane, ui.scope_id().with("rail-hand"), Sense::drag());
+        let mut l = self.lens.borrow_mut();
+        let from = ui.input(|i| i.pointer.press_origin());
+        let on = |q: Pos2| spots.iter().min_by(|a, b| (a.2.center().y - q.y).abs().total_cmp(&(b.2.center().y - q.y).abs()));
+        if x.drag_started_by(PointerButton::Primary) {
+            l.held = from.is_some_and(|q| spots.iter().any(|s| s.2.contains(q)));
+            l.carried = false;
+        }
+        let q = x.interact_pointer_pos();
+        if l.held && x.drag_stopped() {
+            l.held = false;
+            if l.carried
+                && let Some(s) = q.and_then(on)
+            {
+                if s.1 != self.page {
+                    self.acts.push(Act::Open(s.1.clone()));
+                }
+                return (Some((s.0, s.2)), None);
+            }
+        }
+        if l.held && !x.dragged() {
+            l.held = false;
+        }
+        let Some((q, s)) = q.filter(|_| l.held).and_then(|q| Some((q, on(q)?))) else { return (at, None) };
+        l.carried |= from.is_some_and(|f| (f.y - q.y).abs() > 6.0);
+        // Reduced motion only follows clicks.
+        if self.calm {
+            return (at, None);
+        }
+        let hand = l.carried.then(|| pos2(lane.center().x, q.y.clamp(lane.top() + 24.0, lane.bottom() - 24.0)));
+        (Some((s.0, s.2)), hand)
     }
 
     fn nav(&mut self, ui: &Ui, core: &Core, page: Page, ic: &str, name: &str, at: Pos2, w: f32, k: f32, drop: Drop) {
@@ -419,13 +477,13 @@ impl View {
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered(), 0.15);
         let half = r.height() / 2.0;
         fill(p, r, half, self.t.veil(0.08 * h * (1.0 - a)));
-        let c = mix(mix(self.t.on_var, self.t.on, h), self.t.primary, a);
-        icon(p, ic, pos2(at.x + 40.0, r.center().y), 24.0 * press(ui, &x), c);
+        let c = mix(mix(self.t.on_var, self.t.on, h), drop.ink, a);
+        icon(p, ic, pos2(at.x + 40.0, r.center().y), 24.0 * press(ui, &x) * (1.0 + drop.grow * a), c);
         if k > 0.3 {
             text(p, pos2(at.x + 66.0, r.center().y), Align2::LEFT_CENTER, name, st(15.4, if on { 600 } else { 500 }, fade(c, k)));
         }
         let n = core.lib.queue.len();
-        if page == Page::Queue && n > 0 && !on {
+        if page == Page::Queue && n > 0 && !on && !self.glassy() {
             self.badge(p, if wide { pos2(r.right() - 24.0, r.center().y) } else { pos2(at.x + 51.0, at.y + 9.5) }, n, 10.6875);
         }
         if x.on_hover_text(crate::tongue::say(name)).clicked() {
@@ -1011,7 +1069,11 @@ impl View {
         }
         if s.progress_knob || h > 0.01 {
             let z = if s.progress_knob { 1.0 } else { h };
-            p.circle_filled(pos2(kx, y), 6.0 * z, Color32::WHITE);
+            if self.glassy() {
+                self.glass_knob(ui, x.id, pos2(kx, y), 0.0, self.seek_drag.is_some(), vec2(10.5, 7.0), z);
+            } else {
+                p.circle_filled(pos2(kx, y), 6.0 * z, Color32::WHITE);
+            }
         }
         let a = if s.autohide_time { h } else { 1.0 };
         if a > 0.0 && d > 0.0 {
@@ -1020,7 +1082,9 @@ impl View {
             text(p, pos2(r.right() + 12.0, y - 2.0), Align2::LEFT_CENTER, &crate::model::clock(d), f(a));
         }
         if let Some(a) = at.filter(|_| x.hovered() && d > 0.0) {
-            let c = pos2(x0 + (x1 - x0) * a, y - 22.0);
+            // It steps aside for the lifted knob.
+            let up = ui.ctx().animate_bool_with_time(x.id.with("up"), self.seek_drag.is_some(), 0.14);
+            let c = pos2(x0 + (x1 - x0) * a, y - 22.0 - 7.0 * up);
             let b = Rect::from_center_size(c, vec2(46.0, 22.0));
             fill(p, b, 8.0, self.t.highest);
             text(p, c, Align2::CENTER_CENTER, &crate::model::clock(a as f64 * d), st(12.0, 600, self.t.on));

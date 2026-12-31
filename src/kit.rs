@@ -154,6 +154,9 @@ pub struct View {
     // The row being carried to another place.
     pub carry: Option<crate::liquid::Carry>,
     pub blobs: crate::liquid::Blobs,
+    // The glass highlight of the sidebar, and the song menu that opens like a drop.
+    pub lens: std::cell::RefCell<crate::lens::Lens>,
+    pub spill: crate::lens::Spill,
     // Reduce motion or performance mode: things change without moving.
     pub calm: bool,
     // Performance mode.
@@ -213,6 +216,8 @@ impl View {
             seek_drag: None,
             carry: None,
             blobs: Default::default(),
+            lens: Default::default(),
+            spill: Default::default(),
             calm: false,
             lite: false,
             flow: 0.0,

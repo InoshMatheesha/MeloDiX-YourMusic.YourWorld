@@ -531,7 +531,7 @@ impl View {
     }
 
     pub fn song_menu(&mut self, ctx: &Context, core: &Core, w: f32, h: f32) {
-        let Some(m) = self.track_menu.clone() else { return };
+        let Some(m) = self.track_menu.clone() else { return self.spill_back(ctx) };
         let t = m.t.clone();
         let blocked = core.lib.is_blocked(&t);
         let by = core.lib.blocked_artists.iter().any(|b| b.eq_ignore_ascii_case(t.artist.trim()));
@@ -578,11 +578,30 @@ impl View {
         let r = rr(x, y, mw, hgt);
         let mut did = None;
         let mut into = None;
+        let glassy = self.glassy();
+        let (now, round, open, busy) = if glassy { self.spill.flow(true, r, m.at, self.time, self.dt, self.calm) } else { (r, 20.0, 1.0, false) };
+        if glassy {
+            let mut list: Vec<(&'static str, String)> = items.iter().map(|(ic, s, _)| (*ic, s.clone())).collect();
+            list.extend(core.lib.playlists.iter().take(lists.min(7)).map(|p| ("playlists", p.name.clone())));
+            self.spill.last = Some(crate::lens::Rows { r, list, gap: gap_at });
+        }
+        if busy {
+            ctx.request_repaint();
+        }
+        let fit = crate::lens::spill_fit(now, r, open);
         let inside = layer(ctx, "ctx", Order::Foreground, r, |ui| {
             let p = ui.painter().clone();
-            shadow(&p, r, 20.0, 18.0, 50.0, 0.0, black(0.45 * k));
-            glass::panel(&p, r, 20.0, fade(mix(self.t.panel, Color32::BLACK, if self.t.light { 0.0 } else { 0.18 }), 0.78), 22.0);
-            stroke(&p, r, 20.0, 1.0, self.t.veil(0.06));
+            if glassy {
+                self.spill_glass(&p, now, round, open);
+                ui.set_opacity(crate::lens::spill_ink(open));
+                ui.set_clip_rect(fit.inverse() * now);
+            } else {
+                shadow(&p, r, 20.0, 18.0, 50.0, 0.0, black(0.45 * k));
+                glass::panel(&p, r, 20.0, fade(mix(self.t.panel, Color32::BLACK, if self.t.light { 0.0 } else { 0.18 }), 0.78), 22.0);
+                stroke(&p, r, 20.0, 1.0, self.t.veil(0.06));
+            }
+            let p = ui.painter().clone();
+            let words = ctx.graphics_mut(|g| g.entry(ui.layer_id()).next_idx());
             let mut y = r.top() + 8.0;
             for (i, (ic, s, act)) in items.iter().enumerate() {
                 if i == gap_at {
@@ -605,7 +624,14 @@ impl View {
                     lists as f32 * 43.0
                 });
             }
-            ui.rect_contains_pointer(r)
+            if glassy {
+                ctx.graphics_mut(|g| {
+                    let l = g.entry(ui.layer_id());
+                    let end = l.next_idx();
+                    l.transform_range(words, end, fit);
+                });
+            }
+            ui.ctx().pointer_latest_pos().is_some_and(|q| r.contains(q))
         });
         if let Some(id) = into {
             self.core(move |c| c.add_to(&id, &t));
@@ -658,10 +684,7 @@ impl View {
     fn menu_item(&self, ui: &Ui, b: Rect, i: usize, ic: &str, s: &str) -> bool {
         let x = hit(ui, b, ("ctx", i));
         let h = ui.ctx().animate_bool_with_time(x.id.with("h"), x.hovered(), 0.1);
-        let p = ui.painter();
-        fill(p, b, 13.0, self.t.veil(0.08 * h));
-        icon(p, ic, pos2(b.left() + 24.0, b.center().y), 20.0, self.t.on_var);
-        text_dots(p, pos2(b.left() + 47.0, b.center().y - 10.5), b.width() - 54.0, s, st(16.625, 500, self.t.on));
+        crate::lens::menu_row(ui.painter(), &self.t, b, ic, s, h);
         x.clicked()
     }
 
