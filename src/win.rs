@@ -134,6 +134,7 @@ impl Win {
             let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &round as *const i32 as *const c_void, 4);
         }
 
+        screens::start(hwnd);
         thumbs::start(hwnd, tx.clone(), ctx.clone());
         let (t, c) = (tx.clone(), ctx.clone());
         let media = MediaControls::new(PlatformConfig { dbus_name: "melodix", display_name: "Melodix", hwnd: Some(hwnd.0) })
@@ -352,6 +353,68 @@ mod tests {
         assert!(!s.windows(6).any(|w| w == b"secret"));
         assert_eq!(super::unseal(&s).unwrap(), b"secret");
         assert!(super::unseal(b"nonsense").is_none());
+    }
+}
+
+// ---------- screens with different scaling ----------
+// Crossing to a screen with another scale, Windows says where the resized window goes.
+// winit picks a place of its own, which makes Windows switch the scale straight back, and
+// the window jumps back to the first screen. So the place Windows gave is put in again.
+
+mod screens {
+    use std::cell::Cell;
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+    use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows::Win32::UI::WindowsAndMessaging::{IsZoomed, SWP_NOMOVE, SWP_NOSIZE, WINDOWPOS, WM_DPICHANGED, WM_WINDOWPOSCHANGING};
+
+    // Where the window goes while the scale is changing.
+    thread_local!(static GOAL: Cell<Option<RECT>> = const { Cell::new(None) });
+
+    pub(super) fn follow(p: &mut WINDOWPOS, r: RECT) {
+        // Only a full placement is corrected; anything else is not about the new screen.
+        if (p.flags & (SWP_NOMOVE | SWP_NOSIZE)).0 == 0 {
+            (p.x, p.y, p.cx, p.cy) = (r.left, r.top, r.right - r.left, r.bottom - r.top);
+        }
+    }
+
+    unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+        unsafe {
+            // A maximized window is sized by Windows itself.
+            if msg == WM_DPICHANGED && !IsZoomed(hwnd).as_bool() {
+                let before = GOAL.replace(Some(*(lp.0 as *const RECT)));
+                let out = DefSubclassProc(hwnd, msg, wp, lp);
+                GOAL.set(before);
+                return out;
+            }
+            if msg == WM_WINDOWPOSCHANGING
+                && let Some(r) = GOAL.get()
+            {
+                follow(&mut *(lp.0 as *mut WINDOWPOS), r);
+            }
+            DefSubclassProc(hwnd, msg, wp, lp)
+        }
+    }
+
+    pub fn start(hwnd: HWND) {
+        if !unsafe { SetWindowSubclass(hwnd, Some(proc), 0x4d59, 0) }.as_bool() {
+            log::warn!("screens: the window could not be followed");
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn the_place_from_windows_wins() {
+            let r = RECT { left: -865, top: 329, right: 415, bottom: 1149 };
+            let mut p = WINDOWPOS { x: -798, y: 329, cx: 1280, cy: 820, ..Default::default() };
+            follow(&mut p, r);
+            assert_eq!((p.x, p.y, p.cx, p.cy), (-865, 329, 1280, 820));
+            let mut p = WINDOWPOS { flags: SWP_NOMOVE | SWP_NOSIZE, ..Default::default() };
+            follow(&mut p, r);
+            assert_eq!((p.x, p.y, p.cx, p.cy), (0, 0, 0, 0));
+        }
     }
 }
 
