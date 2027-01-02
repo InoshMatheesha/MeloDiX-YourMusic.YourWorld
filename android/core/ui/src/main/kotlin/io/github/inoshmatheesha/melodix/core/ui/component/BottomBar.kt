@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -74,10 +75,11 @@ val TabBarShrink = 12.dp
 
 /**
  * The Melodix tab bar: one floating glass pill holding every tab (Home first,
- * More last). The selected tab rests on a flat dark pill in the accent colour. Touching
- * the bar lifts that pill into a clear glass lens (see [LiquidLens]): it slides under the
- * finger, enlarges and bends the tabs below it, and the tabs take the accent colour
- * exactly where the glass covers them. Letting go selects the tab under it.
+ * More last). The selected tab's icon rests on a round bubble of coloured glass. Touching
+ * the bar lifts that bubble into a clear round lens (see [LiquidLens]): it slides under the
+ * finger, enlarges and bends the icons below it, and they take the accent colour exactly
+ * where the glass covers them. Letting go selects the tab under it. A tab's label makes
+ * room while the glass is over it.
  *
  * @param compact 0 = full bar, 1 = scrolled away: [TabBarShrink] lower and the labels
  *   gone. Read only while measuring and drawing, so scrolling never recomposes the bar.
@@ -124,12 +126,6 @@ fun MelodixBottomBar(
                 val height = (MelodixChrome.TabBarHeight - TabBarShrink * compact()).roundToPx()
                 val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, height))
                 layout(constraints.maxWidth, height) { placeable.place(0, 0) }
-            }
-            // Touched, the whole bar swells a little.
-            .graphicsLayer {
-                val swell = 1f + BarSwell * lens.lift.value * (1f - pill().coerceIn(0f, 1f))
-                scaleX = swell
-                scaleY = swell
             },
     ) {
         // The glass itself. Folding into the circle, its width goes from the full bar to
@@ -219,9 +215,11 @@ fun MelodixBottomBar(
                             position = lens.position.value,
                             lift = lens.lift.value,
                             speed = lens.position.velocity,
+                            pop = lens.pop.value,
                             tab = (fullWidth.toPx() - inset * 2f) / items.size,
                             inset = inset,
                             barHeight = (MelodixChrome.TabBarHeight - TabBarShrink * compact()).toPx(),
+                            dp = this.density,
                             fold = pill().coerceIn(0f, 1f),
                         )
                     }
@@ -230,10 +228,11 @@ fun MelodixBottomBar(
             val lensAlpha = remember(pill) {
                 Modifier.graphicsLayer { alpha = if (latestSelected == 0) 1f else fadeWithPill(pill) }
             }
+            val colors = LensColors.of(MaterialTheme.colorScheme.primary)
             val latestSelect by rememberUpdatedState(select)
             val tabs = remember(items) { items }
 
-            Box(Modifier.matchParentSize().then(remember(frame, lensAlpha) { lensAlpha.lensRest(frame) }))
+            Box(Modifier.matchParentSize().then(remember(frame, lensAlpha, colors) { lensAlpha.lensRest(frame, colors) }))
             // The tabs, with a hole where the lens is...
             Row(remember(frame) { Modifier.fillMaxSize().lensHole(frame).padding(horizontal = LiquidLens.INSET.dp) }) {
                 tabs.forEachIndexed { index, item ->
@@ -249,23 +248,24 @@ fun MelodixBottomBar(
                             .semantics { this.selected = index == selectedIndex }
                             .testTag(item.testTag),
                     ) {
-                        BottomBarTab(item, item.icon, MaterialTheme.colorScheme.onSurface, compact)
+                        BottomBarTab(item, item.icon, MaterialTheme.colorScheme.onSurface, compact, lens, index)
                     }
                 }
             }
-            // ...and the same tabs in the accent colour, seen only through the lens.
-            AccentTabs(tabs, compact, Modifier.matchParentSize().then(lensAlpha).throughLens(frame))
-            Box(Modifier.matchParentSize().then(remember(frame) { Modifier.lensRim(frame) }))
+            // ...and the same tabs in the glass's own colour, seen only through the lens.
+            val ink = remember(frame, colors) { Modifier.lensInk(frame, colors) }
+            LensTabs(tabs, compact, lens, Modifier.matchParentSize().then(lensAlpha).throughLens(frame).then(ink))
+            Box(Modifier.matchParentSize().then(remember(frame, lensAlpha) { lensAlpha.lensShine(frame) { lens.sweep }.lensRim(frame) }))
         }
     }
 }
 
-/** Every tab in the accent colour, for the lens to show. */
+/** Every tab once more, for the lens to show; [lensInk] gives them their colour. */
 @Composable
-private fun AccentTabs(items: List<BottomBarItem>, compact: () -> Float, modifier: Modifier) {
+private fun LensTabs(items: List<BottomBarItem>, compact: () -> Float, lens: LiquidLensState, modifier: Modifier) {
     Row(modifier.padding(horizontal = LiquidLens.INSET.dp).clearAndSetSemantics {}) {
-        items.forEach { item ->
-            BottomBarTab(item, item.selectedIcon, MaterialTheme.colorScheme.primary, compact, Modifier.weight(1f))
+        items.forEachIndexed { index, item ->
+            BottomBarTab(item, item.selectedIcon, Color.White, compact, lens, index, Modifier.weight(1f))
         }
     }
 }
@@ -273,8 +273,8 @@ private fun AccentTabs(items: List<BottomBarItem>, compact: () -> Float, modifie
 /** From the bar's edge to the middle of its first or last tab, for a bar [barWidth] wide. */
 fun tabCentreFromEdge(barWidth: Dp, tabs: Int): Dp = LiquidLens.INSET.dp + (barWidth - LiquidLens.INSET.dp * 2) / tabs / 2
 
-/** How much the bar swells while it is touched. */
-private const val BarSwell = 0.035f
+/** How much bigger the icon on the resting bubble is. */
+private const val RestingIconGrowth = 0.1f
 
 /** The glass's outline while it folds into the circle, in the tab layer's own space. */
 private class GlassCut(private val left: Float, private val width: Float) : Shape {
@@ -291,10 +291,24 @@ private fun BottomBarTab(
     icon: ImageVector,
     tint: Color,
     compact: () -> Float,
+    lens: LiquidLensState,
+    index: Int,
     modifier: Modifier = Modifier,
 ) {
+    // How tall the label is now, for centring the icon without it.
+    val labelHeight = remember { mutableIntStateOf(0) }
     Column(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier
+            .fillMaxSize()
+            // Under the glass the label fades and the icon moves to the middle, a little bigger
+            // while it rests. Only drawn that way: nothing is measured again as the lens slides.
+            .graphicsLayer {
+                val over = LiquidLens.over(lens.position.value, index)
+                val grown = 1f + RestingIconGrowth * over * (1f - lens.lift.value.coerceIn(0f, 1f))
+                scaleX = grown
+                scaleY = grown
+                translationY = labelHeight.intValue / 2f * over * grown
+            },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -310,9 +324,13 @@ private fun BottomBarTab(
                 .layout { measurable, constraints ->
                     val placeable = measurable.measure(constraints)
                     val shown = 1f - compact().coerceIn(0f, 1f)
-                    layout(placeable.width, (placeable.height * shown).roundToInt()) { placeable.place(0, 0) }
+                    labelHeight.intValue = (placeable.height * shown).roundToInt()
+                    layout(placeable.width, labelHeight.intValue) { placeable.place(0, 0) }
                 }
-                .graphicsLayer { alpha = (1f - compact() * 1.6f).coerceIn(0f, 1f) }
+                .graphicsLayer {
+                    val over = LiquidLens.over(lens.position.value, index)
+                    alpha = (1f - compact() * 1.6f).coerceIn(0f, 1f) * (1f - over * 1.8f).coerceIn(0f, 1f)
+                }
                 .padding(top = 2.dp),
         )
     }

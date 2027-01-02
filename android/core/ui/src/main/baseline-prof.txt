@@ -1,0 +1,10 @@
+# The tab bar and its glass move from the first touch: compile all of it at install. The
+# recorded profile in app/ names single lambdas, which get new names when this code changes.
+HSPLio/github/inoshmatheesha/melodix/core/ui/component/BottomBar**->**(**)**
+HSPLio/github/inoshmatheesha/melodix/core/ui/component/LiquidLens**->**(**)**
+HSPLio/github/inoshmatheesha/melodix/core/ui/component/LensColors**->**(**)**
+HSPLio/github/inoshmatheesha/melodix/core/ui/component/Glide**->**(**)**
+Lio/github/inoshmatheesha/melodix/core/ui/component/BottomBar**;
+Lio/github/inoshmatheesha/melodix/core/ui/component/LiquidLens**;
+Lio/github/inoshmatheesha/melodix/core/ui/component/LensColors**;
+Lio/github/inoshmatheesha/melodix/core/ui/component/Glide**;

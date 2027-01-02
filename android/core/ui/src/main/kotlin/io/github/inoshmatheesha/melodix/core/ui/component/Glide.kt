@@ -39,6 +39,12 @@ internal class Glide(start: Float, private val scope: CoroutineScope) {
         if (job?.isActive != true) job = scope.launch { run() }
     }
 
+    /** A push away from where it rests: it swings out at [speed] (per second) and back. */
+    fun kick(speed: Float, spring: FloatSpringSpec) {
+        velocity = speed
+        to(target, spring)
+    }
+
     fun jumpTo(goal: Float) {
         job?.cancel()
         target = goal
